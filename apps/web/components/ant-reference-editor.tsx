@@ -6,7 +6,7 @@ const sports = { Run: "Бягане", NordicSki: "Ски бягане", RollerSk
 export function AnTReferenceEditor({ value = [], onChange, today }: { value?: AnTReference[]; onChange: (value: AnTReference[]) => void; today: string }) {
   const update = (index: number, patch: Partial<AnTReference>) => onChange(value.map((r, i) => i === index ? {...r, ...patch} : r));
   return <details className="management-detail"><summary>AnT · измерени или ръчно зададени скоростни опори</summary>
-    <p>Посочената стойност има предимство пред работната оценка 0,95 × CS. Оценката не е измерен лактатен праг и не презаписва тези данни.</p>
+    <p>Посочената стойност има предимство пред скоростта за 50 мин по индивидуалната крива. Оценката не е измерен лактатен праг и не презаписва тези данни.</p>
     {value.map((r, index) => <section className="management-panel" key={r.sport}><h4>{sports[r.sport]}</h4><div className="management-form-grid">
       <label>AnT скорост, км/ч<input type="number" min="0.001" max="80" step="any" value={r.speed_kmh || ""} onChange={e => update(index, {speed_kmh: Number(e.target.value)})} required/></label>
       <label>Произход<select value={r.source} onChange={e => update(index, {source: e.target.value as AnTReference["source"]})}><option value="MANUAL">Ръчно зададена опора</option><option value="MEASURED">Измерена стойност</option></select></label>

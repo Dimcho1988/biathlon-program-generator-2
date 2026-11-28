@@ -8,7 +8,7 @@ from datetime import date
 import json
 from time import monotonic
 
-from biathlon import planning_allocation
+from biathlon import planning_allocation, planning_development
 
 MAX_UNIQUE_REPLAYS = 12  # The former maximum across every replay stage.
 
@@ -57,6 +57,77 @@ def score(plan, accents):
     return (worst_gap, total_gap, -minimum_shortfall, -target_shortfall, distance,
             training_days, round(sum(accent_credit), 5),
             -round(preparation_cost, 5), -len(sessions))
+
+
+def source_dose_windows(plan):
+    """Find shortened HR protocols in complete loading weeks below their minimum."""
+    windows = []
+    days = [*plan.get("days", []), *plan.get("lookahead_days", [])]
+    for segment in (plan["allocation"].get("development") or {}).get("segments", []):
+        if not segment.get("minimum_shortfall") or not segment.get("assessed"):
+            continue
+        start, end = segment["window_start"], segment["window_end"]
+        ids = set()
+        for day in days:
+            if day.get("locked") or not start <= day["date"] <= end:
+                continue
+            for session in day.get("sessions", []):
+                card = session.get("method_library") or {}
+                parents = card.get("components") or []
+                for index, parent in enumerate(parents or [card], 1):
+                    r = parent.get("resolution") or {}
+                    if r.get("primary_control") != "HRMAX" or not r.get("role_reduction_allowed"):
+                        continue
+                    work = sum(b["duration_min"] * 60 for b in session["blocks"]
+                               if b["kind"] == "WORK" and (not parents or b.get("combination_part") == index))
+                    if work > 0 and work + .01 < r["source_minimum_work_seconds"]:
+                        ids.add(parent["id"])
+        if ids:
+            windows.append({"start": start, "end": end, "methods": sorted(ids)})
+    return windows
+
+
+def maintenance_transfer_policy(plan):
+    """Try releasing an earlier maintenance slot for a later underdosed build."""
+    allocation = plan["allocation"]
+    segments = {s["window_start"]: s for s in allocation.get("segments", [])}
+    days = sorted([*plan.get("days", []), *plan.get("lookahead_days", [])], key=lambda d: d["date"])
+    for cycle in (allocation.get("development") or {}).get("segments", []):
+        if not cycle.get("assessed") or not cycle.get("minimum_shortfall"):
+            continue
+        start = cycle["window_start"]
+        segment = segments.get(start)
+        if not segment or not planning_allocation.acceptance(segment)["within_tolerance"]:
+            continue
+        earlier = {}
+        for day in days:
+            if day.get("locked") or not start <= day["date"] <= cycle["window_end"]:
+                continue
+            sessions = day.get("sessions", [])
+            if any(planning_development.is_developmental(s) for s in sessions):
+                earlier.clear()
+                continue
+            for session in sessions:
+                evidence = planning_development.session_evidence(session)
+                if evidence["basis"] != "WORK_WITHIN_MAINTENANCE_DOSE":
+                    continue
+                # Try the component closest to exceeding its own maintenance dose.
+                options = [(part["work_minutes"] / part["maintenance_work_minutes"], part["zone"])
+                           for part in evidence["components"]
+                           if part.get("maintenance_work_minutes") and part["zone"] in earlier]
+                if not options:
+                    continue
+                zone = max(options)[1]
+                donor = earlier[zone]
+                reservations = reservation_methods(plan)
+                reservations.pop(day["date"], None)
+                reservations.pop(donor, None)
+                return {**((plan.get("parameters") or {}).get("allocation_policy") or {}),
+                        "reservation_methods": reservations, "defer_maintenance": {donor: zone}}
+            for session in sessions:
+                if session.get("purpose") == "MAINTENANCE":
+                    earlier.setdefault(session["zone"], day["date"])
+    return None
 
 
 def preparation_repair_policy(plan):
@@ -176,7 +247,30 @@ def improve(baseline, profile, replay, *, seconds_remaining=150., estimated_tria
             policies[0]["development_first"] = True
         if not unmet:
             policies = [policies[1]]  # Only distribution needs another trial.
+        tried_transfers = set()
+        def try_maintenance_transfer():
+            nonlocal best
+            if not development_shortfalls(best)[0] or len(tried_transfers) >= 2:
+                return
+            transfer = maintenance_transfer_policy(best)
+            if transfer:
+                identity = json.dumps(transfer, sort_keys=True)
+                if identity not in tried_transfers:
+                    tried_transfers.add(identity)
+                    candidate = evaluate(transfer)
+                    if candidate is not None and score(candidate, accents) > score(best, accents):
+                        best = candidate
+
+        tested_source_windows = set()
         for index, policy in enumerate(policies):
+            windows = source_dose_windows(best)
+            identity = json.dumps(windows, sort_keys=True)
+            if windows and identity not in tested_source_windows:
+                tested_source_windows.add(identity)
+                candidate = evaluate({**((best.get("parameters") or {}).get("allocation_policy") or policy),
+                                      "source_dose_windows": windows})
+                if candidate is not None and score(candidate, accents) > score(best, accents):
+                    best = candidate
             if not needs_search(best) and not empty_requested_day(best):
                 break
             previous_best = best
@@ -194,6 +288,7 @@ def improve(baseline, profile, replay, *, seconds_remaining=150., estimated_tria
                     "reservation_methods":reservation_methods(best)})
                 if candidate is not None and score(candidate, accents) > score(best, accents):
                     best = candidate
+            try_maintenance_transfer()
             # A later improvement can expose a new preparation bottleneck.
             # Try its existing whole-method repair once, before another broad
             # variant. A repair never recursively schedules another repair;
@@ -231,6 +326,7 @@ def improve(baseline, profile, replay, *, seconds_remaining=150., estimated_tria
                     "easy_cap_zones":["Z1"], "spread_recovery":True})
                 if candidate is not None and score(candidate, accents) > score(best, accents):
                     best = candidate
+        try_maintenance_transfer()
     minimum_shortfall, target_shortfall = development_shortfalls(best)
     configuration_conflict = any(row.get("activity_status") == "CONFLICT"
         for _, row in planning_allocation.objective_rows(best["allocation"]))
@@ -243,7 +339,7 @@ def improve(baseline, profile, replay, *, seconds_remaining=150., estimated_tria
             else "TARGETS_COVERED")
     else:
         conclusion = "SEARCH_BUDGET_EXHAUSTED" if budget_exhausted else "CHECKED_VARIANTS_EXHAUSTED"
-    best["allocation"]["search"] = {"version": "bounded-causal-replay-v11-cached-diagnostic-repairs", "alternatives": trials,
+    best["allocation"]["search"] = {"version": "bounded-causal-replay-v12-source-dose-and-maintenance", "alternatives": trials,
         "reservation_replays":refits,
         "improved": best is not baseline, "priority": ["WORST_COMPONENT_RANGE_GAP", "SUM_COMPONENT_RANGE_GAPS",
             "DEVELOPMENT_MINIMUM_SHORTFALL", "DEVELOPMENT_TARGET_SHORTFALL", "DISTANCE_TO_100_PERCENT",

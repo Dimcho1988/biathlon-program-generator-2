@@ -94,6 +94,27 @@ def _segment(spec, base, hrmax, bounds, *, recovery=False):
     }
 
 
+def _speed_reference(segment, view, sport, bounds):
+    """Express a source HR range in the active sport profile for display only."""
+    view = view or {}
+    if not sport or view.get("sport") != sport:
+        return
+    zones = (view.get("dosing_model") or {}).get("speed_zones") or view.get("speed_zones") or {}
+    policy = view.get("sport_hr_policy") or {}
+    if zones.get("status") != "AVAILABLE" or zones.get("sport") != sport:
+        return
+    offset = policy.get("offset_bpm", 0.)
+    if not _number(offset) or zones.get("reference_bounds_bpm") != [b + offset for b in bounds]:
+        return
+    from .zone_profile import speed_for_hr
+    try:
+        speeds = [speed_for_hr(zones, hr + offset) for hr in segment["hr_reference_range_bpm"]]
+    except (ValueError, KeyError, IndexError, TypeError):
+        return
+    if all(_number(v) and v > 0 for v in speeds) and speeds[0] <= speeds[1]:
+        segment["indicative_speed_range_kmh"] = speeds
+
+
 def resolve(record, profile, speed_view=None, *, phase=None, prescription=None):
     """Return the library resolution shape for an original HRmax protocol.
 
@@ -142,6 +163,7 @@ def resolve(record, profile, speed_view=None, *, phase=None, prescription=None):
         if not execution_reps[0] <= reps <= execution_reps[1]:
             raise ValueError("STANDARD_REPETITIONS_OUTSIDE_ALLOWED_RANGE")
         segment = _segment({}, p, hrmax, bounds)
+        _speed_reference(segment, speed_view, profile.get("actual_sport") or profile.get("sport"), bounds)
         cycle = segment["work_duration_seconds"]
         standard_work = cycle * reps * count
         if p.get("structure") == "CONTINUOUS" and (reps != 1 or count != 1):

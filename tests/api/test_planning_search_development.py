@@ -86,3 +86,50 @@ def test_manual_target_conflict_is_not_reported_as_completed_even_at_100_percent
     result = planning_search.improve(baseline, {}, lambda _: pytest.fail("No useful redistribution"))
     assert result["allocation"]["search"]["configuration_conflict"] is True
     assert result["allocation"]["search"]["conclusion"] == "CONFIGURATION_CONFLICT"
+
+
+def test_original_hr_dose_trial_only_in_the_affected_loading_window():
+    baseline = plan(building=1, target=2)
+    start, end = "2026-11-27", "2026-12-03"
+    baseline["allocation"]["development"]["segments"] = [
+        {"window_start": start, "window_end": end, "minimum_shortfall": 1, "assessed": True}]
+    original = {"id": "HR4", "resolution": {"primary_control": "HRMAX",
+        "role_reduction_allowed": True, "source_minimum_work_seconds": 960}}
+    parts = [{"duration_min": 4, "kind": "WORK", "combination_part": 1} for _ in range(2)]
+    parts.append({"duration_min": 60, "kind": "WORK", "combination_part": 2})
+    session = {"main_work_minutes": 68, "zone": "Z4", "blocks": parts,
+               "method_library": {"components": [original, {"id": "easy"}]}}
+    baseline["days"] = [{"date": start, "sessions": [session]}]
+    expected = [{"start": start, "end": end, "methods": ["HR4"]}]
+    assert planning_search.source_dose_windows(baseline) == expected
+    def replay(policy):
+        assert policy["source_dose_windows"] == expected
+        return plan(building=2, target=2)
+    assert planning_search.improve(baseline, {}, replay)["allocation"]["search"]["development_minimum_met"]
+    baseline["days"][0]["locked"] = True
+    assert not planning_search.source_dose_windows(baseline)
+    baseline["days"][0]["locked"] = False
+    baseline["allocation"]["development"]["segments"][0]["assessed"] = False
+    assert not planning_search.source_dose_windows(baseline)
+
+
+def test_release_maintenance_for_a_later_build_while_preserving_other_reservations():
+    start, end = "2026-11-27", "2026-12-03"
+    result = plan(building=1, target=2)
+    result["allocation"]["segments"] = [{"window_start": start, "components": {
+        "Z5": {"basis": "DIRECT_Q", "target": 10., "planned": 10., "actual": 0.}}}]
+    result["allocation"]["development"]["segments"] = [
+        {"window_start": start, "window_end": end, "assessed": True, "minimum_shortfall": 1}]
+    def session(role, work):
+        return {"method_id": "example", "sport": "Run", "purpose": role, "zone": "Z5",
+                "dose_evidence": {"standard_method_work_minutes": 10.},
+                "blocks": [{"zone": "Z5", "kind": "WORK", "duration_min": work}]}
+    result["days"] = [{"date": start, "sessions": [session("MAINTENANCE", 3.)]},
+                      {"date": "2026-11-29", "sessions": [session("BUILDING", 9.)]},
+                      {"date": "2026-11-30", "sessions": [session("MAINTENANCE", 2.)]},
+                      {"date": "2026-12-02", "sessions": [session("BUILDING", 5.6)]}]
+    trial = planning_search.maintenance_transfer_policy(result)
+    assert trial["defer_maintenance"] == {"2026-11-30": "Z5"}
+    assert set(trial["reservation_methods"]) == {start, "2026-11-29"}
+    result["days"][2]["locked"] = True
+    assert not planning_search.maintenance_transfer_policy(result)

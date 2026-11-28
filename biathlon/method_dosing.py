@@ -122,7 +122,7 @@ def apply_structure_floor(method, evidence):
         r = copy_recipe(original)
         source_min = r.get("source_minimum_repetitions", r["repetitions"][0])
         unit = r["cycle_work_seconds"]*r["sets"]
-        allowed = r.get("role_reduction_allowed", False)
+        allowed = r.get("role_reduction_allowed", False) and not method.get("preserve_source_minimum", False)
         minimum = max(1, math.floor(source_min*factor+1e-9)) if allowed else source_min
         options = list(r.get("source_work_options_seconds") or r.get("work_options_seconds") or
                        [unit*n for n in range(source_min, r["repetitions"][1]+1)])

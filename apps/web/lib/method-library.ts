@@ -17,7 +17,7 @@ export interface MethodPrescription {
   structure?: string;
   pace_offset?: { distance_m: number; seconds: MethodRange };
   repetitions?: MethodRange;
-  recovery?: { seconds?: MethodRange; type?: string };
+  recovery?: { seconds?: MethodRange; work_ratio?: MethodRange; type?: string };
   sets?: { count: number; recovery_seconds?: MethodRange | number };
   phase_ranges?: Record<string, unknown>;
   pattern?: Array<Record<string, unknown>>;
@@ -26,7 +26,7 @@ export interface MethodPrescription {
 export interface MethodResolution {
   status: string; reason?: string; message?: string; reasons?: string[];
   anchor?: { type: string; speed_kmh?: number; distance_m?: number; duration_seconds?: number; source?: string; evidence?: Record<string, unknown> };
-  target_speed_kmh?: number; target_speed_range_kmh?: MethodRange;
+  target_speed_kmh?: number; target_speed_range_kmh?: MethodRange; indicative_speed_range_kmh?: MethodRange; recovery_range_seconds?: MethodRange; standard_work_seconds?: number;
   speed_multiplier_range?: MethodRange; work_range?: MethodRange; work_unit?: "seconds" | "meters" | "capacity_fraction";
   hr_reference_range_bpm?: MethodRange | null; hr_reference_basis?: string; hr_role?: string;
   work_duration_seconds?: number; work_duration_range_seconds?: MethodRange;
@@ -131,7 +131,7 @@ export function methodAnchorLabel(anchor?: { type: string; zone?: string; positi
   if (anchor.type === "UNRESOLVED") return "Липсва допустима числова опора";
   if (anchor.type === "V5") return "V(5 мин) · максимална средна скорост за 5 мин";
   if (["MAS", "V6"].includes(anchor.type)) return "MAS · работна оценка чрез V(6 мин), не лабораторно измерване";
-  if (["ANT", "AnT"].includes(anchor.type)) return anchor.source === "MEASURED" ? "AnT · въведена измерена опора" : anchor.source === "MANUAL" ? "AnT · ръчно зададена опора" : "AnT · работна оценка 0,95 × CS при липсваща зададена или измерена опора";
+  if (["ANT", "AnT"].includes(anchor.type)) return anchor.source === "MEASURED" ? "AnT · въведена измерена опора" : anchor.source === "MANUAL" ? "AnT · ръчно зададена опора" : anchor.source === "EXPERT_0_95_CS_ESTIMATE" ? "AnT · архивна оценка 0,95 × CS" : "AnT · работна оценка V(50 мин)";
   if (anchor.type === "HRMAX") return "%HRmax · публикуван пулсов ориентир";
   if (anchor.type === "V_DURATION") return `V(t) · скорост за ${durationSeconds(anchor.duration_seconds)}`;
   if (["RACE_DISTANCE", "PRIMARY_RACE"].includes(anchor.type)) return anchor.distance_m ? `V${anchor.distance_m} · скорост за ${anchor.distance_m} m` : "Скорост за основната дисциплина";

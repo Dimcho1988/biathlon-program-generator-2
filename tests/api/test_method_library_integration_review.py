@@ -186,3 +186,29 @@ def test_catalog_content_change_invalidates_frozen_management_inputs(monkeypatch
     assert first["rule_versions"]["engine"] == second["rule_versions"]["engine"]
     assert first["rule_versions"]["method_library"]["version"] == second["rule_versions"]["method_library"]["version"]
     assert management_service._hash(first) != management_service._hash(second)
+
+
+@pytest.mark.parametrize("identifier,source_fraction,counts", [("R10", .5, [5]), ("R11", .6, [5, 6, 7, 8])])
+def test_mas_work_and_equal_recovery_preserve_the_separate_source(identifier, source_fraction, counts):
+    row = source(identifier)
+    assert row["original"]["structured"]["segments"][0]["duration_fraction_of_measured_tlim"] == source_fraction
+    for variant in row["prescription"]["allowed_variants"]:
+        assert variant["work"]["range"] == [.5, .5]
+    resolved = method_library.resolve(row, athlete(), example(), phase=row["periods"][0])
+    assert resolved["status"] == "READY"
+    assert resolved["work_duration_seconds"] == pytest.approx(180.)
+    assert resolved["recovery_seconds"] == pytest.approx(180.)
+    assert resolved["work_options_seconds"] == pytest.approx([180. * n for n in counts])
+
+
+def test_v50_threshold_on_same_working_curve_respects_evidence_policy_and_manual_reference():
+    from biathlon.method_anchors import resolve_speed
+    view = example()
+    curve, tests, _ = dosing_curve.selected(view)
+    spec = {"type": "AnT"}
+    assert resolve_speed(spec, athlete(), view, curve, tests)["speed_kmh"] == pytest.approx(curve.speed(3000.)*3.6)
+    restricted = athlete(planning_controls={"capacity_policy": "OBSERVED_ONLY"})
+    with pytest.raises(ValueError, match="OUTSIDE_OBSERVED_CAPACITY_SUPPORT"):
+        resolve_speed(spec, restricted, view, curve, tests)
+    restricted["ant_references"] = [{"sport": "Run", "speed_kmh": 16., "source": "MANUAL"}]
+    assert resolve_speed(spec, restricted, view, curve, tests)["speed_kmh"] == 16.

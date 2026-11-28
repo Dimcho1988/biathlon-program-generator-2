@@ -20,13 +20,20 @@ export function PlanQComparison({plan, planKind = "DRAFT", ...options}: {plan: P
   const period = periods.find(p => p.start === week.start)!;
   const plannedLabel = `${planKind === "APPROVED" ? options.automaticPublication ? "програма" : "утвърдено" : "предложение"}${period.includesForecast ? " + прогноза" : ""}`;
   const components = plan.allocation?.segments?.find(s => s.window_start === period.start && s.window_end === period.end)?.components ?? plan.allocation?.components;
+  const references = period.rows.flatMap(row => {
+    const reference = components?.[row.zone]?.desired_target_q;
+    if (row.targetBasis !== "DIRECT_Q" || row.target === null || typeof reference !== "number"
+        || !Number.isFinite(reference) || reference < 0 || Math.abs(reference - row.target) < .001) return [];
+    const planned = row.planned === null ? null : Math.max(0, row.planned - row.supportReserve);
+    return [{zone: row.zone, reference, target: row.target, plannedPercent: qPercent(planned, reference)}];
+  });
   return <section className="plan-q-comparison" aria-label="Цел, програма и изпълнение Q">
     <h3>Цел → планирано → изпълнено</h3>
     {weeks.length > 1 && <label>Седмица<select value={period.start} onChange={e => {setSelected(e.target.value); options.onWeekChange?.(e.target.value);}}>{weeks.map((p,i) => <option key={p.start} value={p.start}>{i > 0 ? "Следваща седмица" : p.end < today ? "Запазена седмица" : p.start > today ? "Предстояща седмица" : "Текуща седмица"} · {planRangeLabel(p)}</option>)}</select></label>}
     <p><strong>{planRangeLabel(period)}</strong> · {planKind === "APPROVED" ? options.automaticPublication ? "текуща програма" : "утвърдена програма" : "предложение"}{period.includesForecast ? " с прогнозно продължение" : ""}.</p>
     {period.includesForecast && <p className="management-notice">Прогнозни дни: {day(period.forecastDates[0])} – {day(period.forecastDates[period.forecastDates.length-1])}. Задачите им са включени в „Планирано“ и в графика по-долу, с обозначение „Прогноза“. {options.automaticPublication ? "Те се уточняват при обновяване според изпълнението и възстановяването." : "Те се преразглеждат при обновяване и още не са утвърдени."}</p>}
     {period.missingDates.length > 0 && <p className="management-notice">Непълен разчет: липсват задачи за {period.missingDates.map(day).join(", ")}. Общото планирано Q остава неизвестно до обновяване.</p>}
-    <p>Приравнен обем Q в ч:мм:сс. Целта от дългосрочната програма е 100% за целия избран микроцикъл.</p>
+    <p>Приравнен обем Q в ч:мм:сс. Процентите са спрямо работната цел за избрания микроцикъл.</p>
     <div className="management-table-wrap"><table className="q-primary-table"><caption>Q по компоненти · {day(period.start)} – {day(period.end)}</caption>
       <thead><tr><th>Компонент</th><th>Цел по модела</th><th>Планирано · {plannedLabel}</th><th>Изпълнено</th></tr></thead>
       <tbody>{period.rows.map(row => <tr key={row.zone}>
@@ -36,6 +43,10 @@ export function PlanQComparison({plan, planKind = "DRAFT", ...options}: {plan: P
         <td data-label="Изпълнено">{time(row.actual)}<small>{percent(qPercent(row.actual, row.target))} от целта</small>{row.actual !== null && row.actualEstimated !== null && row.actualEstimated > 0 && <small>От него оценено: {time(row.actualEstimated)}</small>}</td>
       </tr>)}</tbody></table></div>
     <p className="management-muted">График и цел: {planRangeLabel(period)}. {period.liveExecution ? "Изпълнението е обновено от реалните записи" : "Архивна оценка на изпълнението при съставяне на плана"} към {day(period.actualAsOf)}. Текущият ден може да е непълен.</p>
+    {references.length > 0 && <details><summary>Първоначален ориентир от дългосрочната програма</summary>
+      <div className="management-table-wrap"><table><thead><tr><th>Компонент</th><th>Първоначален ориентир</th><th>Работна цел</th><th>Планирано спрямо ориентира</th></tr></thead>
+        <tbody>{references.map(r => <tr key={r.zone}><th>{componentLabel(r.zone)}</th><td>{time(r.reference)}</td><td>{time(r.target)}</td><td>{percent(r.plannedPercent)}</td></tr>)}</tbody></table></div>
+    </details>}
     <details><summary>Как да разчитам отчета</summary>
       <p>„Планирано“ съдържа задачите за целия избран микроцикъл, включително обозначената прогноза. При програма, съставена след реални тренировки, това може да са само оставащите задачи. Изпълненото се отчита отделно.</p>
       <p>Целим 100%, с допустими 90–110% за всеки компонент в разпределението на целия микроцикъл. Допълнителният поддържащ резерв е показан отделно. Процентът на изпълнение показва напредък; ниска стойност в незавършен цикъл сама по себе си не означава изоставане.</p>

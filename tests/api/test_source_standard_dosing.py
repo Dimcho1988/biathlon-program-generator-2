@@ -116,13 +116,16 @@ def test_mas_v6_and_v5_remain_distinct_and_marked_estimates():
     assert a['anchor']['speed_kmh'] != b['anchor']['speed_kmh']
 
 
-def test_ant_explicit_sport_reference_preserved_otherwise_cs_estimate():
+def test_ant_explicit_sport_reference_preserved_otherwise_v50_estimate():
     r=source_record(anchor={'type':'AnT'}); r['prescription'].pop('standard_variant')
     manual=athlete(ant_references=[{'sport':'Run','speed_kmh':16,'source':'MANUAL'}])
     a=lib.resolve(r,manual,view(),phase='SPECIAL_PREPARATION')
     assert a['anchor']['speed_kmh']==16 and a['anchor']['source']=='MANUAL'
     b=lib.resolve(r,athlete(),view(),phase='SPECIAL_PREPARATION')
-    assert b['anchor']['speed_kmh']==pytest.approx(.95*b['anchor']['evidence']['speed_kmh'])
+    from biathlon import dosing_curve
+    curve, _, _ = dosing_curve.selected(view())
+    assert b['anchor']['source'] == 'V_3000_SECONDS_WORKING_ESTIMATE'
+    assert b['anchor']['speed_kmh'] == pytest.approx(curve.speed(3000.) * 3.6)
     assert b['anchor']['is_measured_lactate_threshold'] is False
     assert manual['ant_references'][0]['speed_kmh']==16
 
