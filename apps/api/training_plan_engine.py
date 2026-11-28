@@ -40,7 +40,7 @@ from .management_projection import public_learning, public_management
 from .planning_diagnostics import compact_rejections
 from . import plan_speed_comparison
 
-VERSION = "training-management-v83-initial-volume-basis"
+VERSION = "training-management-v84-source-dose-search"
 PARAMETER_VERSION = "management-parameters-v67"
 MIN_AEROBIC_DOSE_FRACTION = 0.  # Native recipes own their structural minimum; no generic Tmax floor.
 Z1_WORKING_BAND_WIDTH_BPM = 20.
@@ -2290,7 +2290,7 @@ def generate_plan(repository, alias: str, profile: dict, *, start_date: date, no
     profile["_starting_strength_doses"] = starting_strength_doses(profile, methods, settings)
     method_days = {}
     @lru_cache(maxsize=32)
-    def methods_for_day(day):
+    def event_methods(day):
         event_profile = race_course.apply_event(original_event_profile, events, day)
         target_id = (event_profile.get("_race_event") or {}).get("event_id")
         initial_id = (profile.get("_race_event") or {}).get("event_id")
@@ -2303,6 +2303,16 @@ def generate_plan(repository, alias: str, profile: dict, *, start_date: date, no
             race_methods = race_specific.methods(event_profile, current_reference, resolved_methods(event_profile))
             method_days[target_id] = generic + method_registry.executable_methods(event_profile, {}, legacy_methods=race_methods)
         return method_days[target_id]
+    source_windows = (profile.get("_allocation_policy") or {}).get("source_dose_windows", [])
+    @lru_cache(maxsize=32)
+    def methods_for_day(day):
+        methods = event_methods(day)
+        for window in source_windows:
+            if window["start"] <= day.isoformat() <= window["end"]:
+                return [{**m, "preserve_source_minimum": True}
+                        if m.get("method_library_id") in window["methods"] else m for m in methods]
+        return methods
+
     # Resolve the same race component before constructing the growth calendar
     # in both the weekly generator and the read-only outlook.
     progression = progression_context(repository, alias, profile, source, rows, today, periodization, envelope=envelope, measured_source=measured_source)

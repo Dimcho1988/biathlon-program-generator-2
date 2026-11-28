@@ -59,6 +59,34 @@ def score(plan, accents):
             -round(preparation_cost, 5), -len(sessions))
 
 
+def source_dose_windows(plan):
+    """Find shortened HR protocols in complete loading weeks below their minimum."""
+    windows = []
+    days = [*plan.get("days", []), *plan.get("lookahead_days", [])]
+    for segment in (plan["allocation"].get("development") or {}).get("segments", []):
+        if not segment.get("minimum_shortfall") or not segment.get("assessed"):
+            continue
+        start, end = segment["window_start"], segment["window_end"]
+        ids = set()
+        for day in days:
+            if day.get("locked") or not start <= day["date"] <= end:
+                continue
+            for session in day.get("sessions", []):
+                card = session.get("method_library") or {}
+                parents = card.get("components") or []
+                for index, parent in enumerate(parents or [card], 1):
+                    r = parent.get("resolution") or {}
+                    if r.get("primary_control") != "HRMAX" or not r.get("role_reduction_allowed"):
+                        continue
+                    work = sum(b["duration_min"] * 60 for b in session["blocks"]
+                               if b["kind"] == "WORK" and (not parents or b.get("combination_part") == index))
+                    if work > 0 and work + .01 < r["source_minimum_work_seconds"]:
+                        ids.add(parent["id"])
+        if ids:
+            windows.append({"start": start, "end": end, "methods": sorted(ids)})
+    return windows
+
+
 def preparation_repair_policy(plan):
     """Try a compact whole method where preparation crowds out a later zone.
 
@@ -176,7 +204,16 @@ def improve(baseline, profile, replay, *, seconds_remaining=150., estimated_tria
             policies[0]["development_first"] = True
         if not unmet:
             policies = [policies[1]]  # Only distribution needs another trial.
+        tested_source_windows = set()
         for index, policy in enumerate(policies):
+            windows = source_dose_windows(best)
+            identity = json.dumps(windows, sort_keys=True)
+            if windows and identity not in tested_source_windows:
+                tested_source_windows.add(identity)
+                candidate = evaluate({**((best.get("parameters") or {}).get("allocation_policy") or policy),
+                                      "source_dose_windows": windows})
+                if candidate is not None and score(candidate, accents) > score(best, accents):
+                    best = candidate
             if not needs_search(best) and not empty_requested_day(best):
                 break
             previous_best = best
@@ -243,7 +280,7 @@ def improve(baseline, profile, replay, *, seconds_remaining=150., estimated_tria
             else "TARGETS_COVERED")
     else:
         conclusion = "SEARCH_BUDGET_EXHAUSTED" if budget_exhausted else "CHECKED_VARIANTS_EXHAUSTED"
-    best["allocation"]["search"] = {"version": "bounded-causal-replay-v11-cached-diagnostic-repairs", "alternatives": trials,
+    best["allocation"]["search"] = {"version": "bounded-causal-replay-v12-source-dose-windows", "alternatives": trials,
         "reservation_replays":refits,
         "improved": best is not baseline, "priority": ["WORST_COMPONENT_RANGE_GAP", "SUM_COMPONENT_RANGE_GAPS",
             "DEVELOPMENT_MINIMUM_SHORTFALL", "DEVELOPMENT_TARGET_SHORTFALL", "DISTANCE_TO_100_PERCENT",

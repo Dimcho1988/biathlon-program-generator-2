@@ -157,3 +157,19 @@ def test_personal_hr_selection_keeps_its_minimum_even_with_legacy_numeric_overri
     assert resolved["source_minimum_work_seconds"] == 960
     assert resolved["work_options_seconds"] == [960]
     assert resolved["role_reduction_allowed"] is False
+
+
+def test_pace_reference_uses_both_ends_without_changing_component_or_dose():
+    v = view(205)
+    bounds = [92, 144, 164, 180, 192, 205]
+    v["sport_hr_policy"]["sport_zone_bounds_bpm"] = bounds
+    original = method_hr.resolve(record(), {"sport": "Run"}, v)
+    v["dosing_model"] = {"speed_zones": {"status": "AVAILABLE", "sport": "Run",
+        "reference_bounds_bpm": bounds, "bounds_kmh": [4., 10., 12., 14., 15., 25.]}}
+    result = method_hr.resolve(record(), {"sport": "Run"}, v)
+    assert result["indicative_speed_range_kmh"] == pytest.approx([14 + 4.5/12, 15 + 2.75*10/13])
+    for field in ["zone", "target_speed_kmh", "target_hr_bpm", "hr_reference_range_bpm",
+                  "standard_work_seconds", "recovery_seconds"]:
+        assert result[field] == original[field]
+    v["dosing_model"]["speed_zones"]["reference_bounds_bpm"] = [92, 144, 164, 182, 190, 205]
+    assert "indicative_speed_range_kmh" not in method_hr.resolve(record(), {"sport": "Run"}, v)

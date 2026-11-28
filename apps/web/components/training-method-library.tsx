@@ -21,6 +21,40 @@ function RangeEditor({ label, value, onChange, percent = false, integer = false 
   return <fieldset className="method-range-editor"><legend>{label}</legend><div>{value.map((v, index) => <label key={index}><span>{index === 0 ? "От" : "До"}</span><input type="number" min={integer ? 1 : .01} step={integer ? 1 : "any"} aria-label={`${label} ${index === 0 ? "от" : "до"}`} value={Number.isFinite(v) ? Number((v * factor).toFixed(6)) : ""} onChange={event => onChange(value.map((old, i) => i === index ? event.target.value === "" ? NaN : Number(event.target.value) / factor : old) as MethodRange)} /></label>)}</div></fieldset>;
 }
 
+function publishedRange(value: unknown, format?: (n: number) => string) {
+  if (typeof value === "number") return (format ?? String)(value);
+  if (isRecord(value) && typeof value.min === "number" && typeof value.max === "number")
+    return rangeText([value.min, value.max], format);
+  return null;
+}
+
+function RecipeComparison({methods}: {methods: LibraryMethod[]}) {
+  const [open, setOpen] = useState(false);
+  const speedUnit = useRunningSpeedUnit();
+  return <details onToggle={e => setOpen(e.currentTarget.open)}><summary>Сравни рецептите в таблица</summary>
+    {open && <div className="management-table-wrap"><table><caption>Оригинални параметри и индивидуална работна доза</caption>
+      <thead><tr><th>Метод и източник</th><th>Опора в оригинала</th><th>Отсечка и интензивност</th><th>Повторения и серии в оригинала</th><th>Почивка в оригинала</th><th>Обща работа в оригинала</th><th>Работна рецепта</th><th>Индивидуална интензивност</th><th>Общо работно време при стандартната доза</th></tr></thead>
+      <tbody>{methods.map(m => {
+        const o = isRecord(m.original) ? m.original : {};
+        const structured = isRecord(o.structured) ? o.structured : {};
+        const sets = publishedRange(structured.sets);
+        const total = typeof o.session_work === "string" ? o.session_work : publishedRange(structured.session_work_seconds, durationSeconds);
+        const rx = m.prescription;
+        const r = m.resolution?.status === "READY" ? m.resolution : undefined;
+        const a = isRecord(m.adaptation) ? m.adaptation : {};
+        const sport = typeof r?.actual_sport === "string" ? r.actual_sport : m.sports[0];
+        const speed = r?.target_speed_range_kmh;
+        const intensity = r?.hr_role === "PRIMARY_SOURCE_PRESCRIPTION" && r.hr_reference_range_bpm
+          ? rangeText(r.hr_reference_range_bpm) + " уд./мин" : speed ? speedRangeText(speed, speedUnit, sport) : "—";
+        return <tr key={m.id}><th><Link href={methodHref(m.id)}>{m.title}</Link><small>{methodSourceText(m.source)}</small></th>
+          <td>{typeof o.anchor === "string" ? o.anchor : "—"}</td><td>{typeof o.work === "string" ? o.work : typeof m.original === "string" ? m.original : "—"}</td>
+          <td>{typeof o.repetitions === "string" ? o.repetitions : "—"}{sets && <small>Серии · {sets}</small>}</td><td>{typeof o.recovery === "string" ? o.recovery : "—"}</td><td>{total ?? "—"}</td>
+          <td>{typeof a.recipe_text === "string" ? a.recipe_text : rx?.work ? methodWorkText(rx.work) : "—"}</td>
+          <td>{intensity}</td><td>{typeof r?.standard_work_seconds === "number" ? durationSeconds(r.standard_work_seconds) : "—"}</td></tr>;
+      })}</tbody></table></div>}
+  </details>;
+}
+
 export function MethodCard({ method, override, canEdit, selected, onChange, onReset }: { method: LibraryMethod; override?: MethodOverride; canEdit: boolean; selected: boolean; onChange: (patch: MethodOverride) => void; onReset: () => void }) {
   const rx = method.prescription;
   const resolution = method.resolution;
@@ -41,7 +75,10 @@ export function MethodCard({ method, override, canEdit, selected, onChange, onRe
   const intensityRange = multiplier ?? (isMethodRange(resolution?.hrmax_fraction_range) ? resolution.hrmax_fraction_range : rx?.hrmax_fraction);
   const work = rx?.work ? { unit: resolution?.work_unit ?? rx.work.unit, range: override?.work_range ?? resolution?.work_range ?? (isMethodRange(variant.work_range) ? variant.work_range : rx.work.range) } : method.registry_kind === "COACH_PROFILE" && resolution?.work_unit && resolution.work_range ? {unit: resolution.work_unit, range: resolution.work_range} : undefined;
   const repetitions = override?.repetitions ?? rx?.repetitions;
-  const noAdditionalRecovery = rx?.recovery?.seconds?.every(seconds => seconds === 0) ?? false;
+  const recoverySeconds = resolution?.recovery_range_seconds ?? rx?.recovery?.seconds;
+  const recoveryRatio = rx?.recovery?.work_ratio;
+  const relativeRecovery = recoveryRatio && !resolution?.recovery_range_seconds;
+  const noAdditionalRecovery = !relativeRecovery && recoverySeconds?.every(seconds => seconds === 0);
   const related = method.related_method_ids ?? [];
   const workLabel = work ? methodWorkText(work) : resolution?.segments?.length ? resolution.segments.slice(0, 3).map(s => `${durationSeconds(s.work_duration_seconds)} ${s.kind === "RECOVERY" ? "леко" : "работа"}`).join(" → ") + (resolution.segments.length > 3 ? " → …" : "") : rx?.pattern ? "Свързани части · виж структурата" : "Оригиналът е описан по-долу";
   const originalAnchor = isRecord(method.original) && typeof method.original.anchor === "string" ? method.original.anchor : "Опората е описана в оригинала";
@@ -57,7 +94,8 @@ export function MethodCard({ method, override, canEdit, selected, onChange, onRe
       const text = method.guidance[key as keyof typeof guidanceLabels];
       return text ? <section key={key}><h3>{label}</h3><p>{text}</p></section> : null;
     })}</div>
-      {rx?.recovery?.seconds && <p className="method-recovery"><strong>{noAdditionalRecovery ? "Допълнителна почивка:" : "Почивка:"}</strong> {noAdditionalRecovery ? "Няма; следвай описаните леки части и паузи в структурата." : <>{rangeText(rx.recovery.seconds, durationSeconds)}{rx.recovery.type ? ` · ${{ ACTIVE: "активна", ACTIVE_Z1: "активна, зона 1", PASSIVE: "пасивна", WALK_JOG: "ходене / леко движение", UNSPECIFIED: "видът не е уточнен в източника" }[rx.recovery.type] ?? rx.recovery.type}` : ""}</>}{rx.sets?.recovery_seconds ? ` · между сериите ${Array.isArray(rx.sets.recovery_seconds) ? rangeText(rx.sets.recovery_seconds, durationSeconds) : durationSeconds(rx.sets.recovery_seconds)}` : ""}</p>}
+      {rx?.recovery && (recoverySeconds || relativeRecovery) && <p className="method-recovery"><strong>{noAdditionalRecovery ? "Допълнителна почивка:" : "Почивка:"}</strong> {noAdditionalRecovery ? "Няма; следвай описаните леки части и паузи в структурата." : <>{relativeRecovery ? rangeText(recoveryRatio) + " × времето на отсечката" : rangeText(recoverySeconds, durationSeconds)}{rx.recovery.type ? ` · ${{ ACTIVE: "активна", ACTIVE_Z1: "активна, зона 1", PASSIVE: "пасивна", WALK_JOG: "ходене / леко движение", UNSPECIFIED: "видът не е уточнен в източника" }[rx.recovery.type] ?? rx.recovery.type}` : ""}</>}{rx.sets?.recovery_seconds ? ` · между сериите ${Array.isArray(rx.sets.recovery_seconds) ? rangeText(rx.sets.recovery_seconds, durationSeconds) : durationSeconds(rx.sets.recovery_seconds)}` : ""}</p>}
+      {ready && resolution?.indicative_speed_range_kmh && <p>Скоростен ориентир за целия пулсов диапазон · {speedRangeText(resolution.indicative_speed_range_kmh, speedUnit, speedSport)}. Дозата се задава по пулс.</p>}
       {ready && resolution?.work_duration_range_seconds && <p><strong>Време на личната работна отсечка:</strong> {rangeText(resolution.work_duration_range_seconds, durationSeconds)}{resolution.work_distance_range_m ? ` · ${rangeText(resolution.work_distance_range_m)} m` : ""}.</p>}
       {ready && resolution?.zone !== "STR" && <p><strong>Пулсов ориентир:</strong> {methodHrText(resolution)}</p>}
       {ready && typeof resolution?.standard_work_seconds === "number" && <p><strong>Избрана стандартна работа:</strong> {durationSeconds(resolution.standard_work_seconds)}. Тази доза в допустимите рамки е основата за ролевите и възстановителните корекции; максималната граница не се избира автоматично.</p>}
@@ -172,6 +210,7 @@ export function TrainingMethodLibrary({ initial, athleteName, canEdit, selectedI
       {dirty && <p className="method-note">Показаните лични скорости са от последните записани настройки. След запазване се преизчисляват и коригираните диапазони.</p>}
       <p className="methods-result-count" role="status">{matches.length} от {data.methods.length} метода</p>
       <label className="method-checkbox"><input type="checkbox" checked={showReferences} onChange={e => { setShowReferences(e.target.checked); setSelected(""); }}/>Покажи и научните оригинали и справочните варианти</label>
+      {matches.length > 0 && <RecipeComparison methods={matches}/>}
       <fieldset className="methods-cards" disabled={busy || proposalBusy}>{matches.slice(0, visibleCount).map(method => <MethodCard key={method.id} method={method} override={preferences.overrides[method.id]} canEdit={canEdit && data.configured} selected={method.id === selected} onChange={patchValue => patch(method.id, patchValue)} onReset={() => reset(method.id)}/>)}</fieldset>
       {matches.length > visibleCount && <button type="button" className="action-button secondary" onClick={() => setVisibleCount(n => n + 24)}>Покажи още 24 метода</button>}
     </form>

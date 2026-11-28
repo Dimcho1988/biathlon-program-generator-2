@@ -9,7 +9,7 @@ import re
 
 from . import speed_duration
 
-VERSION = "method-anchors-v2-working-curve"
+VERSION = "method-anchors-v3-v50-threshold"
 
 
 def _positive(value):
@@ -54,19 +54,20 @@ def resolve_speed(spec, profile, view, curve, tests):
             return {**result, **deepcopy(threshold), "type": kind,
                     "is_estimate": threshold.get("source") not in {"MEASURED", "MANUAL"},
                     "source": threshold.get("source", "EXPLICIT_ATHLETE_REFERENCE")}
-        if heuristic and kind in {"AnT", "ANT"}:
-            return {**result, "speed_kmh": curve.speed(3000.)*3.6, "is_estimate": True,
-                    "source": "INITIAL_HEURISTIC_THRESHOLD", "is_measured_lactate_threshold": False,
-                    "label": "AnT · начална моделна оценка, условно V50"}
-        descriptor = speed_duration.prescription_critical_speed(tests, curve,
-            allow_model_estimate=(profile.get("planning_controls") or {}).get("capacity_policy", "MODEL_WITH_PRIOR") == "MODEL_WITH_PRIOR",
-            prefer_curve=True)
-        velocity = descriptor["speed_kmh"]
-        result["evidence"] = descriptor
+        allow_model = (profile.get("planning_controls") or {}).get("capacity_policy", "MODEL_WITH_PRIOR") == "MODEL_WITH_PRIOR"
         if kind in {"AnT", "ANT"}:
-            velocity *= .95
-            result.update(source="EXPERT_0_95_CS_ESTIMATE", is_measured_lactate_threshold=False,
-                          label="AnT · работна оценка 0,95 × CS")
+            durations = [t["duration_s"] for t in tests if _positive(t.get("duration_s"))]
+            if not allow_model and (not durations or not min(durations) <= 3000. <= max(durations)):
+                raise ValueError("OUTSIDE_OBSERVED_CAPACITY_SUPPORT")
+            velocity = curve.speed(3000.) * 3.6
+            result.update(source="INITIAL_HEURISTIC_THRESHOLD" if heuristic else "V_3000_SECONDS_WORKING_ESTIMATE",
+                          duration_seconds=3000., is_measured_lactate_threshold=False,
+                          label="AnT · работна оценка V(50 мин)")
+        else:
+            descriptor = speed_duration.prescription_critical_speed(
+                tests, curve, allow_model_estimate=allow_model, prefer_curve=True)
+            velocity = descriptor["speed_kmh"]
+            result["evidence"] = descriptor
     elif kind in {"MAS", "V5", "V6", "V_DURATION", "RACE_DURATION"}:
         seconds = {"MAS": 360., "V5": 300., "V6": 360.}.get(kind, spec.get("duration_seconds"))
         if not _positive(seconds):

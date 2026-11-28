@@ -143,3 +143,17 @@ it("keeps incomplete future dates unknown and never counts an overlapping foreca
   expect(view.days.map(d => d.date)).not.toContain("2026-11-04");
   expect(renderToStaticMarkup(<PlanQComparison plan={p} selectedWeek={period.start}/>)).toContain("Непълен разчет");
 });
+
+it("shows the original reference only when individualisation changed the denominator", () => {
+  const input = plan();
+  const row = input.allocation!.segments![0].components.Z4!;
+  const session = input.days[0].sessions![0];
+  session.direct_equivalent_minutes!.Z4 = 5.869;
+  row.target_q = 6.339;
+  row.desired_target_q = 10.764;
+  const html = renderToStaticMarkup(<PlanQComparison plan={input}/>);
+  expect(html).toContain("92.6%");
+  expect(html).toContain("54.5%");
+  row.desired_target_q = row.target_q;
+  expect(renderToStaticMarkup(<PlanQComparison plan={input}/>)).not.toContain("Първоначален ориентир");
+});
