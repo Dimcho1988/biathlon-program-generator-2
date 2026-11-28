@@ -3885,6 +3885,9 @@ def generate_plan(repository, alias: str, profile: dict, *, start_date: date, no
                     # to another full circuit; rest/transitions are charged later.
                     limits.append({"code": "STRENGTH_ROLE_RECOVERY_BUDGET", "limit_minutes": requested})
                 allocation_policy = profile.get("_allocation_policy") or {}
+                if (purpose == "MAINTENANCE"
+                        and allocation_policy.get("defer_maintenance", {}).get(day.isoformat()) == z):
+                    continue
                 search_cap = allocation_policy.get("easy_caps", {}).get(day.isoformat())
                 if search_cap is not None and z in allocation_policy.get("easy_cap_zones", ["Z1", "Z2"]):
                     limits.append({"code": "ALTERNATIVE_EASY_ALLOCATION", "limit_minutes": search_cap})
