@@ -3,9 +3,17 @@
 import { FormEvent, useState } from "react";
 import { MagicLinkForm } from "./magic-link-form";
 
-export function LoginMethods({ callbackError = false, reauthenticate = false, resumeConsent = false, inviteId }: { callbackError?: boolean; reauthenticate?: boolean; resumeConsent?: boolean; inviteId?: string }) {
-  const [method, setMethod] = useState<"password" | "email">(callbackError || reauthenticate || inviteId ? "email" : "password");
-  const [state, setState] = useState<"idle" | "sending" | "invalid" | "rate-limited" | "error">("idle");
+type LoginOptions = {
+  callbackError?: boolean; reauthenticate?: boolean; resumeConsent?: boolean; inviteId?: string;
+  mailStatus?: string; passwordStatus?: string;
+};
+
+export function LoginMethods({ callbackError = false, reauthenticate = false, resumeConsent = false,
+  inviteId, mailStatus, passwordStatus }: LoginOptions) {
+  const useEmail = !passwordStatus && (callbackError || reauthenticate || inviteId || mailStatus);
+  const [method, setMethod] = useState<"password" | "email">(useEmail ? "email" : "password");
+  const [state, setState] = useState<"idle" | "sending" | "invalid" | "rate-limited" | "error">(
+    passwordStatus === "limited" ? "rate-limited" : passwordStatus === "error" ? "invalid" : "idle");
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (state === "sending") return;
@@ -29,7 +37,11 @@ export function LoginMethods({ callbackError = false, reauthenticate = false, re
       <button type="button" aria-pressed={method === "password"} onClick={() => setMethod("password")}>С парола</button>
       <button type="button" aria-pressed={method === "email"} onClick={() => setMethod("email")}>С email линк</button>
     </div>
-    {method === "email" ? <MagicLinkForm inviteId={inviteId} callbackError={callbackError} /> : <form className="account-form" onSubmit={submit}>
+    {method === "email" ? <MagicLinkForm inviteId={inviteId} callbackError={callbackError} mailStatus={mailStatus}
+      reauthenticate={reauthenticate} resumeConsent={resumeConsent} /> : <form className="account-form" method="post" action="/api/auth/form" onSubmit={submit}>
+      <input type="hidden" name="method" value="password" />
+      {inviteId && <input type="hidden" name="inviteId" value={inviteId} />}
+      {resumeConsent && <input type="hidden" name="resumeConsent" value="1" />}
       <label><span>Email</span><input name="email" type="email" autoComplete="username" maxLength={254} required /></label>
       <label><span>Парола</span><input name="password" type="password" autoComplete="current-password" maxLength={1024} required /></label>
       <button className="action-button" type="submit" disabled={state === "sending"}>{state === "sending" ? "Влизане…" : "Влез с парола"}</button>

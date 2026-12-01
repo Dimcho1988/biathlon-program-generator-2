@@ -35,6 +35,7 @@ export function InviteLink({ id }: { id: string }) {
     }
   }
   return <div className={styles.link}>
+    {!inBrowser && <a href={`/join/${id}`}>Връзка за спортиста</a>}
     <input aria-label="Персонална връзка" ref={field} readOnly value={url} onFocus={e => e.currentTarget.select()} />
     <div><button type="button" disabled={!url} onClick={copy}>Копирай</button>
       {canShare && <button type="button" onClick={share}>Сподели</button>}</div>

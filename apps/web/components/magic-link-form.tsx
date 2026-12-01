@@ -10,8 +10,11 @@ export function magicLinkResponseState(response: Pick<Response, "ok" | "status">
   return response.status === 429 ? "rate-limited" : "error";
 }
 
-export function MagicLinkForm({ callbackError = false, inviteId }: { callbackError?: boolean; inviteId?: string }) {
-  const [state, setState] = useState<MagicLinkState>("idle");
+export function MagicLinkForm({ callbackError = false, inviteId, mailStatus, reauthenticate, resumeConsent }: {
+  callbackError?: boolean; inviteId?: string; mailStatus?: string; reauthenticate?: boolean; resumeConsent?: boolean;
+}) {
+  const [state, setState] = useState<MagicLinkState>(mailStatus === "sent" ? "sent"
+    : mailStatus === "limited" ? "rate-limited" : mailStatus === "error" ? "error" : "idle");
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -32,7 +35,11 @@ export function MagicLinkForm({ callbackError = false, inviteId }: { callbackErr
     }
   }
 
-  return <form className="account-form" onSubmit={submit}>
+  return <form className="account-form" method="post" action="/api/auth/form" onSubmit={submit}>
+    <input type="hidden" name="method" value="email" />
+    {inviteId && <input type="hidden" name="inviteId" value={inviteId} />}
+    {reauthenticate && <input type="hidden" name="reauth" value="1" />}
+    {resumeConsent && <input type="hidden" name="resumeConsent" value="1" />}
     <label><span>Email</span><input name="email" type="email" autoComplete="email" required /></label>
     <button className="action-button" type="submit" disabled={state === "sending" || state === "sent"}>
       {state === "sending" ? "Изпращане…" : state === "sent" ? "Линкът е изпратен" : "Изпрати защитен линк"}

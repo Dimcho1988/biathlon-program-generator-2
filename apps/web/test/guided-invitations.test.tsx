@@ -7,6 +7,10 @@ import { POST as createInvite } from "../app/api/account/athlete-invites/route";
 import { POST as accept } from "../app/api/account/athlete-invites/accept/route";
 import { POST as sendMail } from "../app/api/auth/magic-link/route";
 import { GET as resume } from "../app/auth/callback/route";
+import { POST as nativeLogin } from "../app/api/auth/form/route";
+import { LoginMethods } from "../components/login-methods";
+import { PasswordSettings } from "../components/password-settings";
+import { POST as setPassword } from "../app/api/account/password/route";
 import Join from "../app/join/[id]/page";
 import { AthleteInvitations } from "../components/athlete-invitations";
 import { createServerClient } from "@supabase/ssr";
@@ -50,6 +54,31 @@ describe("guided invitations", () => {
     expect((await resume(cb)).headers.get("location")).toBe(base+"/join/"+id);
     expect(invitePath("//other.example")).toBeNull();
     expect((await resume(new NextRequest(base+"/auth/callback?code=example"))).headers.get("location")).toBe(base+"/account");
+  });
+
+  it("uses POST before hydration and preserves invitation context through native password and email forms", async () => {
+    for (const form of [<LoginMethods />, <LoginMethods inviteId={id} />]) {
+      expect(renderToStaticMarkup(form)).toContain('action="/api/auth/form"');
+      expect(renderToStaticMarkup(form)).toContain('method="post"');
+    }
+    const signInWithPassword = vi.fn().mockResolvedValue({ error: null });
+    const signInWithOtp = vi.fn().mockResolvedValue({ error: null });
+    vi.mocked(createClient).mockResolvedValue({ auth: { signInWithPassword, signInWithOtp } } as never);
+    const credentials = { email:"a@example.test", password:"test fixture", inviteId:id };
+    const loggedIn = await nativeLogin(request("/api/auth/form",{ ...credentials, method:"password" }));
+    expect(loggedIn.headers.get("location")).toBe(base+"/join/"+id);
+    const mailed = await nativeLogin(request("/api/auth/form",{ email:credentials.email, inviteId:id, method:"email" }));
+    expect(mailed.headers.get("location")).toBe(base+"/join/"+id+"?mail=sent");
+    expect(mailed.cookies.get(INVITE_RETURN_COOKIE)?.value).toBe(id);
+  });
+
+  it("keeps first-time password setup in the POST body and checks confirmation without JavaScript", async () => {
+    const html = renderToStaticMarkup(<PasswordSettings />);
+    expect(html).toContain('method="post"');
+    expect(html).toContain('action="/api/account/password"');
+    const result = await setPassword(request("/api/account/password", {password:"test fixture", confirmation:"different"}));
+    expect(result.headers.get("location")).toBe(base+"/account?password_result=mismatch#password-settings");
+    expect(createClient).not.toHaveBeenCalled();
   });
 
   it("keeps a copied link available and distinguishes acceptance from Intervals", () => {

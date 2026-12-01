@@ -9,6 +9,19 @@ const reply = (status: number, reason?: string) => NextResponse.json({ ok: statu
 
 export async function POST(request: Request) {
   if (request.headers.get("origin") !== publicOrigin(request)) return reply(403);
+  const encoding = request.headers.get("content-type") ?? "";
+  if (encoding.startsWith("application/x-www-form-urlencoded") || encoding.startsWith("multipart/form-data")) {
+    const form = await request.formData();
+    const destination = new URL("/account#password-settings", publicOrigin(request));
+    let outcome = "mismatch";
+    if (form.get("password") === form.get("confirmation")) {
+      const result = await updatePassword(form.get("password"), form.get("current_password") ?? "");
+      const payload = await result.json() as { reason?: string };
+      outcome = result.ok ? "saved" : payload.reason ?? "unavailable";
+    }
+    destination.searchParams.set("password_result", outcome);
+    return NextResponse.redirect(destination, 303);
+  }
   let password: unknown;
   let currentPassword: unknown;
   try {
@@ -16,6 +29,10 @@ export async function POST(request: Request) {
     password = body.password;
     currentPassword = body.currentPassword;
   } catch { return reply(400, "invalid"); }
+  return updatePassword(password, currentPassword);
+}
+
+async function updatePassword(password: unknown, currentPassword: unknown) {
   if (!validNewPassword(password) || (currentPassword !== undefined
     && (typeof currentPassword !== "string" || currentPassword.length > 1024))) return reply(400, "invalid");
 

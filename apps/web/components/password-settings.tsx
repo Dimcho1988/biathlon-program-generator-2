@@ -14,8 +14,9 @@ const messages: Record<string, string> = {
   unavailable: "Паролата не беше запазена. Провери връзката и опитай отново.",
 };
 
-export function PasswordSettings() {
-  const [state, setState] = useState("idle");
+export function PasswordSettings({ outcome }: { outcome?: string } = {}) {
+  const initial = outcome && (Object.hasOwn(messages, outcome) || outcome === "saved" || outcome === "reauthenticate") ? outcome : "idle";
+  const [state, setState] = useState(initial);
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (state === "saving") return;
@@ -36,11 +37,11 @@ export function PasswordSettings() {
       else setState(body.reason && (body.reason in messages || body.reason === "reauthenticate") ? body.reason : "unavailable");
     } catch { setState("unavailable"); }
   }
-  return <section className="role-section auth-settings">
+  return <section id="password-settings" className="role-section auth-settings">
     <h2>Вход и сигурност</h2>
     <p>Входът се запазва на това устройство и се подновява автоматично. На лично устройство можеш да отваряш onFlows от иконата. На споделен компютър използвай „Изход от това устройство“.</p>
-    <details><summary>Задай или смени парола</summary>
-      <form className="account-form" onSubmit={submit}>
+    <details open={initial !== "idle" || undefined}><summary>Задай или смени парола</summary>
+      <form className="account-form" method="post" action="/api/account/password" onSubmit={submit}>
         <p>Паролата е незадължителна. При забравена парола влез с email линк и задай нова тук. За промяната е нужен вход през последните 24 часа.</p>
         <label><span>Текуща парола, ако се изисква</span><input name="current_password" type="password" autoComplete="current-password" maxLength={1024} /></label>
         <label><span>Нова парола</span><input name="password" type="password" autoComplete="new-password" minLength={12} maxLength={72} required aria-describedby="password-guidance" /></label>

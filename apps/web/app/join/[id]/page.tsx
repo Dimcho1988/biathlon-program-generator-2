@@ -12,7 +12,7 @@ type Invitation = {
 };
 
 export default async function JoinTeam({ params, searchParams }: {
-  params: Promise<{ id: string }>; searchParams: Promise<{ error?: string }>;
+  params: Promise<{ id: string }>; searchParams: Promise<{ error?: string; mail?: string; password_status?: string }>;
 }) {
   const { id } = await params;
   if (!invitePath(id)) return <Unavailable />;
@@ -45,7 +45,7 @@ export default async function JoinTeam({ params, searchParams }: {
       <button className="action-button" type="submit">Приеми поканата</button>
     </form> : <>
       <p>{signedIn ? "Текущият акаунт е с друг или непотвърден имейл. Влез с имейла, на който си поканен." : "Влез с имейла, на който си поканен. При първо влизане избери „С email линк“."}</p>
-      <LoginMethods inviteId={id} callbackError={query.error === "callback"} />
+      <LoginMethods inviteId={id} callbackError={query.error === "callback"} mailStatus={query.mail} passwordStatus={query.password_status} />
     </>}
   </section></main>;
 }
