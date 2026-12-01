@@ -57,9 +57,10 @@ describe("guided invitations", () => {
   });
 
   it("uses POST before hydration and preserves invitation context through native password and email forms", async () => {
-    for (const form of [<LoginMethods />, <LoginMethods inviteId={id} />]) {
-      expect(renderToStaticMarkup(form)).toContain('action="/api/auth/form"');
-      expect(renderToStaticMarkup(form)).toContain('method="post"');
+    for (const inviteId of [undefined, id]) {
+      const html = renderToStaticMarkup(<LoginMethods inviteId={inviteId} />);
+      expect(html).toContain('action="/api/auth/form"');
+      expect(html).toContain('method="post"');
     }
     const signInWithPassword = vi.fn().mockResolvedValue({ error: null });
     const signInWithOtp = vi.fn().mockResolvedValue({ error: null });
