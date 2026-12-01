@@ -96,7 +96,7 @@ class ReadSession:
             # The only allowed write is a reproducible, keyed technical cache.
             # Model/settings/plan writes still cannot pass through a read phase.
             return getattr(self._repository, name)
-        if name in {"speed_load_cache_namespace", "activity_speed_exposure_samples",
+        if name in {"active_activity_view", "speed_load_cache_namespace", "activity_speed_exposure_samples",
                     "activity_speed_history_samples", "iter_activity_speed_history_samples",
                     "iter_activity_speed_exposure_samples"}:
             # Raw streams must never accumulate in the request snapshot.

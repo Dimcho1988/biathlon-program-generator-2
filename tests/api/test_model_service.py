@@ -138,6 +138,21 @@ def test_independent_vflat_ignores_hr_exclusions_and_obeys_active_interval_bound
     with pytest.raises(HTTPException):m.segment_measurement(shadow,120,600)
 
 
+def test_worker_prepares_activity_graph_and_selected_segment():
+    from apps.api.prepared_views import calculate
+
+    repo = Store()
+    parameters = {"activity_ref": REF}
+    graph = calculate(repo, "ath-test", "speed-preview", parameters)
+    assert graph["status"] == "READY" and graph["series"]
+    assert graph["selection"] is None
+
+    segment = calculate(repo, "ath-test", "speed-preview", {**parameters, "start_s": 120, "duration_s": 720})
+    assert segment["selection"]["status"] == "ELIGIBLE"
+    assert segment["selection"]["speed_kmh"] == 20
+    assert repo.saved == []
+
+
 def test_preview_measures_without_writing_and_matches_saved_test():
     repo=Store()
     result=preview(repo,"ath-test",REF,120,720)
