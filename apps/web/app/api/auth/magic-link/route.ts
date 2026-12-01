@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { publicOrigin } from "../../../../lib/public-origin";
 import { createClient } from "../../../../lib/supabase/server";
 
+import { INVITE_RETURN_COOKIE, invitePath } from "../../../../lib/invite-path";
+
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export async function POST(request: Request) {
@@ -12,8 +14,10 @@ export async function POST(request: Request) {
   }
 
   let email = "";
+  let inviteId = "";
   try {
-    const body = await request.json() as { email?: unknown };
+    const body = await request.json() as { email?: unknown; inviteId?: unknown };
+    if (typeof body.inviteId === "string" && invitePath(body.inviteId)) inviteId = body.inviteId;
     email = typeof body.email === "string" ? body.email.trim() : "";
   } catch {
     return NextResponse.json({ ok: false }, { status: 400 });
@@ -38,5 +42,10 @@ export async function POST(request: Request) {
     );
   }
 
-  return NextResponse.json({ ok: true });
+  const response = NextResponse.json({ ok: true });
+  response.cookies.set(INVITE_RETURN_COOKIE, inviteId, {
+    httpOnly: true, secure: new URL(callbackOrigin).protocol === "https:", sameSite: "lax",
+    path: "/auth/callback", maxAge: inviteId ? 3600 : 0,
+  });
+  return response;
 }

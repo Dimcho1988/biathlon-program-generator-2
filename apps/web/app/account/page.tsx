@@ -32,7 +32,7 @@ const rosterNotices: Record<string, string> = {
   end: "Треньорският ти достъп до този профил е прекратен.",
 };
 
-export default async function AccountPage({ searchParams }: { searchParams: Promise<{ saved?: string; error?: string }> }) {
+export default async function AccountPage({ searchParams }: { searchParams: Promise<{ saved?: string; error?: string; athlete_invite?: string; invite_error?: string }> }) {
   const query = await searchParams;
   const workspace = await loadAccountWorkspace();
   if (!workspace) redirect("/login");
@@ -62,6 +62,7 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
       activeAthleteAlias={activeAthleteAccessible ? activeAthleteAlias : null}
       unlinkedAthleteAlias={unlinkedAthleteAlias}
       rosterNotice={rosterNotice}
+      createdInvite={query.athlete_invite} inviteError={query.invite_error}
     />
     <PasswordSettings />
     {process.env.ONFLOWS_API_BASE_URL?.includes("staging") && <form method="post" action="/api/integrations/chatgpt">

@@ -3,8 +3,8 @@
 import { FormEvent, useState } from "react";
 import { MagicLinkForm } from "./magic-link-form";
 
-export function LoginMethods({ callbackError = false, reauthenticate = false, resumeConsent = false }: { callbackError?: boolean; reauthenticate?: boolean; resumeConsent?: boolean }) {
-  const [method, setMethod] = useState<"password" | "email">(callbackError || reauthenticate ? "email" : "password");
+export function LoginMethods({ callbackError = false, reauthenticate = false, resumeConsent = false, inviteId }: { callbackError?: boolean; reauthenticate?: boolean; resumeConsent?: boolean; inviteId?: string }) {
+  const [method, setMethod] = useState<"password" | "email">(callbackError || reauthenticate || inviteId ? "email" : "password");
   const [state, setState] = useState<"idle" | "sending" | "invalid" | "rate-limited" | "error">("idle");
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -18,7 +18,7 @@ export function LoginMethods({ callbackError = false, reauthenticate = false, re
         signal: AbortSignal.timeout(15_000),
       });
       // A full navigation discards any pre-login RSC snapshot after cookies change.
-      if (response.ok && resumeConsent) { window.location.reload(); return; }
+      if (response.ok && (resumeConsent || inviteId)) { window.location.reload(); return; }
       // eslint-disable-next-line @next/next/no-location-assign-relative-destination
       if (response.ok) { window.location.assign("/account"); return; }
       setState(response.status === 429 ? "rate-limited" : response.status === 401 || response.status === 400 ? "invalid" : "error");
@@ -29,7 +29,7 @@ export function LoginMethods({ callbackError = false, reauthenticate = false, re
       <button type="button" aria-pressed={method === "password"} onClick={() => setMethod("password")}>С парола</button>
       <button type="button" aria-pressed={method === "email"} onClick={() => setMethod("email")}>С email линк</button>
     </div>
-    {method === "email" ? <MagicLinkForm callbackError={callbackError} /> : <form className="account-form" onSubmit={submit}>
+    {method === "email" ? <MagicLinkForm inviteId={inviteId} callbackError={callbackError} /> : <form className="account-form" onSubmit={submit}>
       <label><span>Email</span><input name="email" type="email" autoComplete="username" maxLength={254} required /></label>
       <label><span>Парола</span><input name="password" type="password" autoComplete="current-password" maxLength={1024} required /></label>
       <button className="action-button" type="submit" disabled={state === "sending"}>{state === "sending" ? "Влизане…" : "Влез с парола"}</button>

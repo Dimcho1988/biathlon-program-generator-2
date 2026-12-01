@@ -29,6 +29,8 @@ type SharingGrantRow = {
   view_recovery?: boolean;
 };
 type InviteRow = {
+  designated_coach_user_id: string | null;
+  accepted_by_user_id: string | null;
   id: string;
   inviter_user_id: string;
   invitee_email: string;
@@ -73,6 +75,9 @@ export interface CoachAthleteAssignment {
 }
 
 export interface AccountInvite {
+  coachId?: string | null;
+  accepted?: boolean;
+  intervalsConnected?: boolean;
   id: string;
   inviterUserId: string;
   inviteeEmail: string;
@@ -175,9 +180,9 @@ export async function loadAccountWorkspace(): Promise<AccountWorkspace | null> {
     supabase.from("onflows_coach_athlete_assignments").select("organization_id, coach_user_id, athlete_user_id, can_edit_plan"),
     supabase.from("onflows_sharing_grants").select("owner_user_id, viewer_user_id, edit_plan, view_plan"),
     supabase.from("onflows_connection_invites")
-      .select("id, inviter_user_id, invitee_email, organization_id, membership_role, status, expires_at, created_at")
-      .eq("status", "PENDING")
-      .gt("expires_at", new Date().toISOString()),
+      .select("id, inviter_user_id, invitee_email, organization_id, membership_role, status, expires_at, created_at, designated_coach_user_id, accepted_by_user_id")
+      .or(`and(status.eq.PENDING,expires_at.gt.${new Date().toISOString()}),and(status.eq.ACCEPTED,designated_coach_user_id.not.is.null,inviter_user_id.eq.${userId})`)
+      .order("created_at", { ascending: false }),
   ]);
 
   const firstError = [profilesResult, athletesResult, organizationsResult, membershipsResult, assignmentsResult, sharingResult, invitesResult]
@@ -192,6 +197,7 @@ export async function loadAccountWorkspace(): Promise<AccountWorkspace | null> {
   const sharingGrants = (sharingResult.data ?? []) as SharingGrantRow[];
   const invites = (invitesResult.data ?? []) as InviteRow[];
   const profileNames = new Map(profiles.map((profile) => [profile.user_id, profile.display_name]));
+  const connectedUsers = new Set(athletes.filter(a => a.is_owner && a.provider_id).map(a => a.user_id));
   const organizationsById = new Map(organizations.map((organization) => [organization.id, organization]));
   const ownMemberships = memberships.filter((membership) => membership.user_id === userId && membership.status === "ACTIVE");
   const roles = uniqueRoles([
@@ -249,6 +255,9 @@ export async function loadAccountWorkspace(): Promise<AccountWorkspace | null> {
       return [{
         id: invite.id,
         inviterUserId: invite.inviter_user_id,
+        coachId: invite.designated_coach_user_id,
+        accepted: invite.status === "ACCEPTED",
+        intervalsConnected: invite.accepted_by_user_id !== null && connectedUsers.has(invite.accepted_by_user_id),
         inviteeEmail: invite.invitee_email,
         organizationId: invite.organization_id,
         organizationName: organization.name,

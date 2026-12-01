@@ -10,7 +10,7 @@ export function magicLinkResponseState(response: Pick<Response, "ok" | "status">
   return response.status === 429 ? "rate-limited" : "error";
 }
 
-export function MagicLinkForm({ callbackError = false }: { callbackError?: boolean }) {
+export function MagicLinkForm({ callbackError = false, inviteId }: { callbackError?: boolean; inviteId?: string }) {
   const [state, setState] = useState<MagicLinkState>("idle");
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -23,7 +23,7 @@ export function MagicLinkForm({ callbackError = false }: { callbackError?: boole
       const response = await fetch("/api/auth/magic-link", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email }),
+        body: JSON.stringify({ email, inviteId }),
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
       setState(magicLinkResponseState(response));

@@ -1,4 +1,6 @@
 import type { AccountRole, AccountWorkspace } from "../lib/account-access";
+import Link from "next/link";
+import { AthleteInvitations } from "./athlete-invitations";
 import { AthleteRoster } from "./athlete-roster";
 import { roleLabel } from "../lib/account-access";
 
@@ -21,13 +23,22 @@ export function AccountWorkspacePanel({
   activeAthleteAlias,
   unlinkedAthleteAlias,
   rosterNotice,
+  createdInvite, inviteError,
 }: {
   workspace: AccountWorkspace;
+  createdInvite?: string;
+  inviteError?: string;
   rosterNotice?: { message: string; error?: boolean };
   activeAthleteAlias?: string | null;
   unlinkedAthleteAlias?: string | null;
 }) {
   const incomingInvites = workspace.invites.filter((invite) => invite.incoming);
+  const teams = workspace.memberships.filter(m => m.role === "ADMIN" || m.role === "HEAD_COACH").map(m => ({
+    id: m.organizationId, name: m.organizationName,
+    coaches: workspace.members.filter(person => person.organizationId === m.organizationId && person.status === "ACTIVE"
+      && (person.role === "HEAD_COACH" || person.role === "COACH")).map(person => ({ id: person.userId, name: person.displayName })),
+  }));
+  const outgoing = workspace.invites.filter(i => !i.incoming && i.coachId && teams.some(t => t.id === i.organizationId));
   return <>
     <section className="role-section" aria-labelledby="role-profile-title">
       <div className="role-section-heading">
@@ -46,13 +57,13 @@ export function AccountWorkspacePanel({
       <div className="role-stack">
         {incomingInvites.map((invite) => <article className="role-row" key={invite.id}>
           <div><strong>{invite.organizationName}</strong><small>{roleLabel(invite.role)} · валидна до {date(invite.expiresAt)}</small></div>
-          <form method="post" action="/api/account/invites/accept">
+          {invite.coachId ? <Link className="action-button compact" href={`/join/${invite.id}`}>Отвори поканата</Link> : <form method="post" action="/api/account/invites/accept">
             <input type="hidden" name="invite_id" value={invite.id} />
             <button className="action-button compact" type="submit" disabled={!workspace.displayName}>Приеми</button>
-          </form>
+          </form>}
         </article>)}
       </div>
-      {!workspace.displayName && <small>Първо запази името на своя профил, след това приеми поканата.</small>}
+      {!workspace.displayName && incomingInvites.some(invite => !invite.coachId) && <small>Първо запази името на своя профил, след това приеми поканата.</small>}
     </section>}
 
     {unlinkedAthleteAlias && <section className="role-section role-callout" aria-labelledby="link-athlete-title">
@@ -64,6 +75,8 @@ export function AccountWorkspacePanel({
       </form>
     </section>}
 
+    {teams.length > 0 && <AthleteInvitations teams={teams} userId={workspace.userId} invitations={outgoing}
+      createdId={createdInvite} error={inviteError} />}
     <AthleteRoster athletes={workspace.accessibleAthletes} activeAlias={activeAthleteAlias} notice={rosterNotice} />
 
     {workspace.memberships.map((membership) => {
@@ -73,7 +86,7 @@ export function AccountWorkspacePanel({
       const coaches = members.filter((member) => member.status === "ACTIVE" && ["HEAD_COACH", "COACH"].includes(member.role));
       const athletes = members.filter((member) => member.status === "ACTIVE" && member.role === "ATHLETE");
       const canManage = ["ADMIN", "HEAD_COACH"].includes(membership.role);
-      const pendingInvites = workspace.invites.filter((invite) => !invite.incoming && invite.organizationId === membership.organizationId);
+      const pendingInvites = workspace.invites.filter((invite) => !invite.incoming && !invite.coachId && invite.organizationId === membership.organizationId);
       return <section className="role-section" aria-labelledby={`organization-${membership.organizationId}`} key={membership.organizationId}>
         <div className="role-section-heading">
           <div><p className="section-kicker">Отбор</p><h2 id={`organization-${membership.organizationId}`}>{membership.organizationName}</h2></div>
@@ -97,10 +110,10 @@ export function AccountWorkspacePanel({
         </div>}
         {canManage && <div className="role-management-grid">
           <form className="account-form role-form" method="post" action="/api/account/invites">
-            <h3>Покани участник</h3>
+            <h3>Покани треньор</h3>
             <input type="hidden" name="organization_id" value={membership.organizationId} />
             <label><span>Имейл</span><input name="invitee_email" type="email" maxLength={320} required /></label>
-            <label><span>Роля</span><select name="membership_role" defaultValue="ATHLETE"><option value="ATHLETE">Спортист</option><option value="COACH">Треньор</option></select></label>
+            <input type="hidden" name="membership_role" value="COACH" />
             <button className="action-button" type="submit">Създай покана</button>
             <small>Поканеният влиза със същия имейл и приема поканата от своя акаунт.</small>
           </form>
