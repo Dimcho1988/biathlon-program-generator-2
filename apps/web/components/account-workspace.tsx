@@ -1,4 +1,5 @@
 import type { AccountRole, AccountWorkspace } from "../lib/account-access";
+import { AthleteRoster } from "./athlete-roster";
 import { roleLabel } from "../lib/account-access";
 
 const date = (value: string) => new Intl.DateTimeFormat("bg-BG", {
@@ -19,8 +20,10 @@ export function AccountWorkspacePanel({
   workspace,
   activeAthleteAlias,
   unlinkedAthleteAlias,
+  rosterNotice,
 }: {
   workspace: AccountWorkspace;
+  rosterNotice?: { message: string; error?: boolean };
   activeAthleteAlias?: string | null;
   unlinkedAthleteAlias?: string | null;
 }) {
@@ -61,20 +64,7 @@ export function AccountWorkspacePanel({
       </form>
     </section>}
 
-    <section className="role-section" aria-labelledby="athletes-title">
-      <div><p className="section-kicker">Спортисти</p><h2 id="athletes-title">Достъпни профили</h2></div>
-      {workspace.accessibleAthletes.length ? <div className="role-stack">
-        {workspace.accessibleAthletes.map((athlete) => <article className="role-row" key={athlete.athleteAlias}>
-          <div><strong>{athlete.displayName}</strong><small>{athlete.isOwner ? "Личен профил" : athlete.canEditPlan ? "Възложен с право за промяна на плана" : "Достъп само за преглед"}</small></div>
-          {activeAthleteAlias === athlete.athleteAlias
-            ? <span className="active-profile">Активен</span>
-            : <form method="post" action="/api/account/athletes/select">
-              <input type="hidden" name="athlete_alias" value={athlete.athleteAlias} />
-              <button className="action-button compact" type="submit">Отвори</button>
-            </form>}
-        </article>)}
-      </div> : <p className="role-empty">Още няма свързан или възложен профил на спортист.</p>}
-    </section>
+    <AthleteRoster athletes={workspace.accessibleAthletes} activeAlias={activeAthleteAlias} notice={rosterNotice} />
 
     {workspace.memberships.map((membership) => {
       const members = workspace.members

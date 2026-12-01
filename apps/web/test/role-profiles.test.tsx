@@ -221,3 +221,50 @@ describe("working role profiles", () => {
     });
   });
 });
+
+describe("personal athlete roster", () => {
+  it("distinguishes names, separates hidden profiles and protects the personal profile", async () => {
+    const { AthleteRoster } = await import("../components/athlete-roster");
+    const shared = { userId: athleteId, displayName: "Ramona", canEditPlan: true, isOwner: false };
+    const html = renderToStaticMarkup(<AthleteRoster athletes={[
+      { ...shared, athleteAlias: "run-one", providerId: "i123" },
+      { ...shared, athleteAlias: "run-two", hidden: true },
+      { ...shared, athleteAlias: "self", isOwner: true, displayName: "Моят профил" },
+    ]} />);
+    const [visible, hidden] = html.split("Скрити профили (1)");
+    expect(visible).toContain("Intervals.icu · i123");
+    expect(visible).not.toContain("run-two");
+    expect(visible.match(/Скрий от моя списък/g)).toHaveLength(1);
+    expect(visible).toContain("Потвърди прекратяването");
+    expect(hidden).toContain("onFlows · run-two");
+    expect(hidden).toContain("Върни в моя списък");
+    expect(hidden).not.toContain("Прекрати треньорския достъп");
+  });
+
+  it("requires confirmation for ending access and clears only the selected athlete session", async () => {
+    const { POST } = await import("../app/api/account/athletes/roster/route");
+    const rpc = vi.fn().mockResolvedValue({ data: true, error: null });
+    vi.mocked(createClient).mockResolvedValue({ auth: auth(), rpc } as never);
+    process.env.ONFLOWS_PROFILE_MODE = "multi";
+    process.env.ONFLOWS_SESSION_SECRET = "x".repeat(40);
+    vi.mocked(cookies).mockResolvedValue({ get: () => ({ value: createAthleteSession("run-one") }) } as never);
+    const form = new FormData();
+    form.set("athlete_alias", "run-two");
+    form.set("action", "end");
+    const post = () => POST(request("/api/account/athletes/roster", form));
+    try {
+      expect((await post()).headers.get("location")).toContain("error=roster");
+      expect(rpc).not.toHaveBeenCalled();
+      form.set("confirm_end", "yes");
+      expect((await post()).headers.get("set-cookie")).toBeNull();
+      form.set("athlete_alias", "run-one");
+      const response = await post();
+      expect(response.headers.get("location")).toContain("saved=end");
+      expect(response.headers.get("set-cookie")).toContain("Max-Age=0");
+      expect(rpc).toHaveBeenLastCalledWith("change_onflows_roster", { p_alias: "run-one", p_action: "end" });
+    } finally {
+      delete process.env.ONFLOWS_PROFILE_MODE;
+      delete process.env.ONFLOWS_SESSION_SECRET;
+    }
+  });
+});

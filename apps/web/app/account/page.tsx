@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { AccountWorkspacePanel } from "../../components/account-workspace";
 import { loadAccountWorkspace } from "../../lib/account-access";
 import { currentAthleteAlias } from "../../lib/athlete-session";
+import { createClient } from "../../lib/supabase/server";
 import { PasswordSettings } from "../../components/password-settings";
 
 const notices: Record<string, string> = {
@@ -25,12 +26,28 @@ const errors: Record<string, string> = {
   unavailable: "Ролевият профил временно не е достъпен.",
 };
 
+const rosterNotices: Record<string, string> = {
+  hide: "Профилът е скрит от твоя списък.",
+  restore: "Профилът отново е в твоя списък.",
+  end: "Треньорският ти достъп до този профил е прекратен.",
+};
+
 export default async function AccountPage({ searchParams }: { searchParams: Promise<{ saved?: string; error?: string }> }) {
   const query = await searchParams;
   const workspace = await loadAccountWorkspace();
   if (!workspace) redirect("/login");
   const activeAthleteAlias = await currentAthleteAlias();
   const activeAthleteAccessible = workspace.accessibleAthletes.some((athlete) => athlete.athleteAlias === activeAthleteAlias);
+  let unlinkedAthleteAlias: string | null = null;
+  if (activeAthleteAlias && !activeAthleteAccessible) {
+    const supabase = await createClient();
+    const { data, error } = await supabase.from("onflows_roster_preferences").select("state")
+      .eq("viewer_id", workspace.userId).eq("athlete_alias", activeAthleteAlias).maybeSingle();
+    if (!error && data?.state !== "ended") unlinkedAthleteAlias = activeAthleteAlias;
+  }
+  const rosterNotice = query.error === "roster"
+    ? { message: "Промяната не беше запазена. Обнови списъка и опитай отново.", error: true }
+    : query.saved && rosterNotices[query.saved] ? { message: rosterNotices[query.saved] } : undefined;
   return <main className="account-page"><section className="account-card account-card-wide account-workspace">
     <div><p className="section-kicker">Моят акаунт</p><h1>{workspace.displayName ?? "Добре дошъл в onFlows"}</h1>
       <p>{workspace.displayName ? "Управлявай личния профил, ролите и спортистите, до които имаш достъп." : "Добави името, с което спортистите и треньорите ще те разпознават."}</p></div>
@@ -43,7 +60,8 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
     <AccountWorkspacePanel
       workspace={workspace}
       activeAthleteAlias={activeAthleteAccessible ? activeAthleteAlias : null}
-      unlinkedAthleteAlias={activeAthleteAlias && !activeAthleteAccessible ? activeAthleteAlias : null}
+      unlinkedAthleteAlias={unlinkedAthleteAlias}
+      rosterNotice={rosterNotice}
     />
     <PasswordSettings />
     {process.env.ONFLOWS_API_BASE_URL?.includes("staging") && <form method="post" action="/api/integrations/chatgpt">

@@ -7,6 +7,7 @@ export type AccountRole = typeof ACCOUNT_ROLES[number];
 
 type ProfileRow = { user_id: string; display_name: string };
 type UserAthleteRow = { user_id: string; athlete_alias: string; is_owner: boolean };
+type RosterRow = UserAthleteRow & { provider_id: string | null; hidden: boolean };
 type OrganizationRow = { id: string; name: string; slug: string };
 type MembershipRow = {
   organization_id: string;
@@ -42,6 +43,8 @@ export interface AccessibleAthlete {
   canViewPlan?: boolean;
   userId: string;
   athleteAlias: string;
+  providerId?: string | null;
+  hidden?: boolean;
   displayName: string;
   isOwner: boolean;
   canEditPlan: boolean;
@@ -166,7 +169,7 @@ export async function loadAccountWorkspace(): Promise<AccountWorkspace | null> {
 
   const [profilesResult, athletesResult, organizationsResult, membershipsResult, assignmentsResult, sharingResult, invitesResult] = await Promise.all([
     supabase.from("onflows_profiles").select("user_id, display_name"),
-    supabase.from("onflows_user_athletes").select("user_id, athlete_alias, is_owner"),
+    supabase.rpc("read_onflows_roster"),
     supabase.from("onflows_organizations").select("id, name, slug"),
     supabase.from("onflows_organization_memberships").select("organization_id, user_id, role, status"),
     supabase.from("onflows_coach_athlete_assignments").select("organization_id, coach_user_id, athlete_user_id, can_edit_plan"),
@@ -182,7 +185,7 @@ export async function loadAccountWorkspace(): Promise<AccountWorkspace | null> {
   if (firstError) throw new Error("Ролевият профил временно не е достъпен.", { cause: firstError });
 
   const profiles = (profilesResult.data ?? []) as ProfileRow[];
-  const athletes = (athletesResult.data ?? []) as UserAthleteRow[];
+  const athletes = (athletesResult.data ?? []) as RosterRow[];
   const organizations = (organizationsResult.data ?? []) as OrganizationRow[];
   const memberships = (membershipsResult.data ?? []) as MembershipRow[];
   const assignments = (assignmentsResult.data ?? []) as AssignmentRow[];
@@ -213,6 +216,8 @@ export async function loadAccountWorkspace(): Promise<AccountWorkspace | null> {
       canViewPlan: athlete.is_owner && canViewAthletePlan(userId, athlete.user_id, memberships, assignments, sharingGrants),
       userId: athlete.user_id,
       athleteAlias: athlete.athlete_alias,
+      providerId: athlete.provider_id,
+      hidden: athlete.hidden,
       displayName: profileNames.get(athlete.user_id) ?? "Спортист",
       isOwner: athlete.user_id === userId && athlete.is_owner,
       canEditPlan: canEditAthlete({
