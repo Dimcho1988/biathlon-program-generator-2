@@ -537,7 +537,7 @@ def test_athlete_settings_are_scoped_to_the_authenticated_profile(monkeypatch):
         "X-OnFlows-Athlete-Alias": "ath-second-profile",
     }
     body = {
-        "hr_zone_bounds_bpm": [100, 120, 140, 160, 180, 200],
+        "hr_zone_bounds_bpm": [92, 147, 160, 181, 194, 205],
         "timezone": "Europe/Sofia",
         "hrmax_bpm": 205,
     }
@@ -546,7 +546,7 @@ def test_athlete_settings_are_scoped_to_the_authenticated_profile(monkeypatch):
     loaded = client.get("/api/v2/athlete/settings", headers=headers)
 
     assert saved.status_code == 200
-    assert loaded.json() == {"configured": True, **body, "hr_zone_bounds_bpm": [92,120,140,160,180,205], "hr_zone_source": "MANUAL",
+    assert loaded.json() == {"configured": True, **body, "hr_zone_bounds_bpm": [92,147,160,181,194,205], "hr_zone_edit_reference_bpm": [148,162,182,193], "hr_zone_source": "MANUAL",
                              "hr_zone_percentages": None, "automatic_hr_zone_percentages": [45,72,79,89,94,100],
                              "age_years": None, "leading_indicator": "HEART_RATE", "hrmax_source": "MANUAL", "hrmax_observation": None,
                              "hrmax_effective_from": None}

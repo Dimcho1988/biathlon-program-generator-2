@@ -61,6 +61,21 @@ describe("athlete HR zone setup", () => {
     expect(automatic).toContain('<fieldset disabled="" hidden=""');
   });
 
+  it("shows absolute integer ranges around the original profile after a previous edit", () => {
+    const html = renderToStaticMarkup(<AthleteSettingsForm editing initialSource="MANUAL"
+      initialReference={[144, 164, 180, 192]} initialBounds={[92, 148, 164, 182, 192, 205]}
+      initialHrmax={205} automaticPercentages={[45, 72, 79, 89, 94, 100]} />);
+    const section = document.createElement("section");
+    section.innerHTML = html;
+    const inputs = ["z2_low", "z3_low", "z4_low", "z5_low"].map(
+      name => section.querySelector<HTMLInputElement>(`[name="${name}"]`)!);
+    expect(inputs.map(({ min, max, value }) => [min, max, value])).toEqual([
+      ["140", "148", "148"], ["161", "167", "164"], ["178", "182", "182"], ["190", "194", "192"],
+    ]);
+    inputs[2].value = "183";
+    expect(inputs[2].validity.rangeOverflow).toBe(true);
+    expect(section.textContent).toContain("Изходна 180 · допустими 178–182");
+  });
   it("keeps manual boundaries selected when an automatic scheme becomes available", () => {
     const html = renderToStaticMarkup(<AthleteSettingsForm editing initialSource="MANUAL" initialBounds={[100, 120, 140, 160, 180, 200]} initialHrmax={205} automaticPercentages={percentages} />);
     expect(html).toContain('<option value="MANUAL" selected=""');

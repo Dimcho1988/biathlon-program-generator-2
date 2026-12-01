@@ -39,6 +39,12 @@ class AthleteModelSettings:
     hr_settings_revision: str | None = None
     hr_recompute_from: str | None = None
     hrmax_apply_from: str | None = None
+    manual_zone_reference_bpm: tuple[int, int, int, int] | None = None
+
+    @property
+    def zone_edit_reference(self):
+        # Existing manual profiles start from their accepted boundaries on first edit.
+        return self.manual_zone_reference_bpm or self.zone_bounds_bpm[1:5]
 
     def validate(self) -> "AthleteModelSettings":
         if self.age_years is not None and (type(self.age_years) is not int or not 5 <= self.age_years <= 100):
@@ -73,6 +79,11 @@ class AthleteModelSettings:
                 raise ValueError("automatic zones must match their saved HRmax percentages")
         elif self.hr_zone_percentages is not None:
             raise ValueError("manual zones cannot carry automatic percentages")
+        reference = self.manual_zone_reference_bpm
+        if reference is not None and (len(reference) != 4
+                or any(type(v) is not int or not 30 <= v <= 240 for v in reference)
+                or any(a >= b for a, b in zip(reference, reference[1:]))):
+            raise ValueError("Invalid manual HR zone reference")
         from .hr_settings_history import validate
         validate(self)
         return self
@@ -81,6 +92,8 @@ class AthleteModelSettings:
         return {"version": "unified-load-preferences-v1", "age_years": self.age_years,
                 "leading_indicator": self.leading_indicator, "hrmax_source": self.hrmax_source,
                 "hrmax_observation": deepcopy(self.hrmax_observation),
+                **({"manual_zone_reference_bpm": list(self.manual_zone_reference_bpm)}
+                   if self.manual_zone_reference_bpm is not None else {}),
                 "hr_history": deepcopy(list(self.hr_history)),
                 "hr_settings_revision": self.hr_settings_revision,
                 "hr_recompute_from": self.hr_recompute_from,

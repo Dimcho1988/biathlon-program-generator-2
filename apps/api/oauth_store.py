@@ -147,6 +147,8 @@ class _PlanningSettingsBundle:
         preferences = row.get("model_preferences") or {} if isinstance(row, Mapping) else {}
         if (
             not isinstance(preferences, Mapping)
+            or ("manual_zone_reference_bpm" in preferences
+                and not isinstance(preferences["manual_zone_reference_bpm"], list))
             or not isinstance(bounds, list)
             or len(bounds) != 6
             or not all(isinstance(value, int) and not isinstance(value, bool) for value in bounds)
@@ -169,6 +171,8 @@ class _PlanningSettingsBundle:
                 leading_indicator=preferences.get("leading_indicator", "HEART_RATE"),
                 hrmax_source=preferences.get("hrmax_source", "MANUAL"),
                 hrmax_observation=preferences.get("hrmax_observation"),
+                manual_zone_reference_bpm=(tuple(preferences["manual_zone_reference_bpm"])
+                    if "manual_zone_reference_bpm" in preferences else None),
                 hr_history=tuple(preferences.get("hr_history") or ()),
                 hr_settings_revision=preferences.get("hr_settings_revision"),
                 hr_recompute_from=preferences.get("hr_recompute_from"),

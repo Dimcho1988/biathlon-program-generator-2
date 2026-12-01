@@ -94,6 +94,7 @@ class AthleteSettingsInput(StrictModel):
 
 
 class AthleteSettingsResponse(StrictModel):
+    hr_zone_edit_reference_bpm: tuple[int, int, int, int] | None = None
     configured: bool
     hr_zone_bounds_bpm: tuple[int, int, int, int, int, int] | None = None
     timezone: str | None = None

@@ -4,13 +4,14 @@ from dataclasses import replace
 from datetime import date
 from hashlib import sha256
 import json
+import math
 import logging
 import os
 from typing import Annotated
 from uuid import UUID, uuid4
 from fastapi import Header, HTTPException
 from biathlon.methodology import CANONICAL_METHODOLOGY_VERSION, canonical_methodology
-from biathlon.hr_zones import bounds_from_hrmax, validate_percentages
+from biathlon.hr_zones import bounds_from_hrmax, edit_ranges, validate_percentages
 from ..cloud import (
     MESOCYCLE_ACCENT_COMPONENTS,
     AthleteMesocycleAccentPreferences,
@@ -49,6 +50,7 @@ def _automatic_hr_zone_percentages():
 def _settings_response(settings):
     return AthleteSettingsResponse(
         configured=settings is not None,
+        hr_zone_edit_reference_bpm=settings.zone_edit_reference if settings else None,
         hr_zone_bounds_bpm=settings.zone_bounds_bpm if settings else None,
         timezone=settings.timezone if settings else None,
         hrmax_bpm=settings.hrmax_bpm if settings else None,
@@ -83,6 +85,7 @@ def _resolve_settings(body, previous):
         source = "MANUAL" if body.hr_zone_bounds_bpm is not None else (
             previous.hr_zone_source if previous else "AUTOMATIC_HRMAX"
         )
+    reference = None
     if source == "AUTOMATIC_HRMAX":
         percentages = _automatic_hr_zone_percentages()
         if percentages is None:
@@ -95,15 +98,28 @@ def _resolve_settings(body, previous):
             bounds = previous.zone_bounds_bpm
         if bounds is None:
             raise ValueError("Manual HR zone boundaries are required")
-        if maximum is not None:
-            # The common lower/upper accounting endpoints are fixed by the
-            # approved policy; individual interior thresholds remain personal.
-            import math
+        if previous and previous.hr_zone_source == "MANUAL":
+            reference = previous.zone_edit_reference
+        if maximum is None:
+            if not previous or bounds[1:5] != previous.zone_bounds_bpm[1:5]:
+                raise ValueError("За корекция на границите въведете максимален пулс или възраст.")
+        else:
+            if not 30 <= maximum <= 240:
+                raise ValueError("Максималният пулс трябва да е между 30 и 240 уд./мин.")
+            if reference is None:
+                reference = bounds_from_hrmax(maximum, _automatic_hr_zone_percentages())[1:5]
+            ranges = edit_ranges(maximum, reference)
+            for zone, (value, (low, high)) in enumerate(zip(bounds[1:5], ranges), 2):
+                if low > high:
+                    raise ValueError(f"Изходната граница за Z{zone} е несъвместима с този максимален пулс. Изберете автоматичните зони.")
+                if not low <= value <= high:
+                    raise ValueError(f"Началото на Z{zone} трябва да е между {low} и {high} уд./мин.")
             bounds = (math.floor(.45*maximum+.5), *bounds[1:5], maximum)
     resolved = AthleteModelSettings(
         tuple(bounds), body.timezone.strip(), maximum, source, percentages,
         age_years=age, leading_indicator=body.leading_indicator or (previous.leading_indicator if previous else "HEART_RATE"),
         hrmax_source=maximum_source, hrmax_observation=observation,
+        manual_zone_reference_bpm=reference,
         hr_history=previous.hr_history if previous else (),
         hr_settings_revision=previous.hr_settings_revision if previous else None,
         hr_recompute_from=previous.hr_recompute_from if previous else None,

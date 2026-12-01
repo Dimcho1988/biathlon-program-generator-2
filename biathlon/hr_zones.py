@@ -25,3 +25,17 @@ def bounds_from_hrmax(hrmax_bpm: int, percentages) -> tuple[int, ...]:
     if bounds[0] < 30 or any(a >= b for a, b in zip(bounds, bounds[1:])):
         raise ValueError("the HRmax scheme must produce six increasing boundaries of at least 30 bpm")
     return bounds
+
+
+def edit_ranges(hrmax_bpm, reference_bpm):
+    """Integer edit limits about four fixed reference edges, rounded at the endpoints."""
+    anchor = 0.90 * hrmax_bpm
+    first = math.floor(0.45 * hrmax_bpm + 0.5)
+    ranges = []
+    for index, boundary in enumerate(reference_bpm):
+        delta = 0.012 * anchor * (anchor / boundary) ** 2
+        # Reserve one integer for each remaining boundary, including the endpoints.
+        low = max(first + index + 1, math.floor(boundary - delta + 0.5))
+        high = min(hrmax_bpm - (4 - index), math.floor(boundary + delta + 0.5))
+        ranges.append((low, high))
+    return tuple(ranges)

@@ -45,7 +45,7 @@ const notices: Record<string, string> = {
 
 const settingsNotices: Record<string, string> = {
   saved: "Индивидуалните настройки са запазени. При промяна на максималния пулс или зоните анализът се преизчислява автоматично във фонов режим.",
-  invalid: "Проверете пулса и границите на зоните (нарастващи цели стойности от 30 до 240). Началната дата трябва да е в последните 180 дни, включително днес.",
+  invalid: "Въведете нарастващи пулсови граници в показаните диапазони. При промяна от избрана дата проверете дали тя е в последните 12 месеца.",
   error: "Настройките не бяха запазени. Опитайте отново.",
   forbidden: "Този профил е достъпен само за преглед. Главният треньор може да даде право за редакция.",
 };
@@ -113,6 +113,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ v
     return <AthleteSettingsForm
       editing
       initialBounds={settings.hr_zone_bounds_bpm}
+      initialReference={settings.hr_zone_edit_reference_bpm}
       initialTimezone={settings.timezone}
       initialHrmax={settings.hrmax_bpm}
       initialSource={settings.hr_zone_source}

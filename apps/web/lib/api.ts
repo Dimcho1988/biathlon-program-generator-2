@@ -99,6 +99,7 @@ export interface AthleteSettings {
   hrmax_source?: "MANUAL" | "TANAKA" | "OBSERVED" | null;
   configured: boolean;
   hr_zone_bounds_bpm: [number, number, number, number, number, number] | null;
+  hr_zone_edit_reference_bpm?: number[] | null;
   timezone: string | null;
   hrmax_bpm: number | null;
   hr_zone_source: "MANUAL" | "AUTOMATIC_HRMAX" | null;
@@ -310,6 +311,10 @@ export async function getAthleteSettings(athleteAlias: string): Promise<AthleteS
   const hrmax = "hrmax_bpm" in payload ? payload.hrmax_bpm : null;
   const source = "hr_zone_source" in payload ? payload.hr_zone_source : (payload.configured ? "MANUAL" : null);
   const percentages = "hr_zone_percentages" in payload ? payload.hr_zone_percentages : null;
+  const reference = "hr_zone_edit_reference_bpm" in payload ? payload.hr_zone_edit_reference_bpm : null;
+  if (reference !== null && (!Array.isArray(reference) || reference.length !== 4
+    || !reference.every((value, i) => Number.isInteger(value) && value >= 30 && value <= 240 && (i === 0 || value > reference[i - 1]))))
+    throw new Error("Невалидни изходни пулсови граници.");
   const automaticPercentages = "automatic_hr_zone_percentages" in payload ? payload.automatic_hr_zone_percentages : null;
   if (bounds !== null && (!Array.isArray(bounds) || bounds.length !== 6 || !bounds.every((value) => Number.isInteger(value))))
     throw new Error("API услугата върна невалидни HR граници.");
@@ -325,7 +330,7 @@ export async function getAthleteSettings(athleteAlias: string): Promise<AthleteS
     || (automaticPercentages !== null && !validPercentages(automaticPercentages))
     || (source === "AUTOMATIC_HRMAX" && (percentages === null || hrmax === null)))
     throw new Error("API услугата върна невалидна схема за HR зоните.");
-  return { configured: payload.configured, hr_zone_bounds_bpm: bounds as AthleteSettings["hr_zone_bounds_bpm"], timezone, hrmax_bpm: hrmax as number | null,
+  return { configured: payload.configured, hr_zone_edit_reference_bpm: reference, hr_zone_bounds_bpm: bounds as AthleteSettings["hr_zone_bounds_bpm"], timezone, hrmax_bpm: hrmax as number | null,
     age_years: "age_years" in payload && typeof payload.age_years === "number" ? payload.age_years : null,
     leading_indicator: "leading_indicator" in payload && payload.leading_indicator === "SPEED" ? "SPEED" : "HEART_RATE",
     hrmax_source: "hrmax_source" in payload ? payload.hrmax_source as AthleteSettings["hrmax_source"] : null,
