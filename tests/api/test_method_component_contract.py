@@ -129,6 +129,7 @@ def test_all_resolved_native_capacities_name_their_actual_anchor():
     profile = body()
     profile.update(strength_enabled=True)
     view = example()
+    view["index_window"]["last_activity_date"] = TODAY.isoformat()
     context = engine._capacity_context(view, SETTINGS)
     resolved = []
     for method in engine.resolved_methods(profile):
@@ -184,7 +185,9 @@ def test_personal_api_preview_retains_the_resolved_anchor_and_profile(monkeypatc
     before = deepcopy(profile)
     monkeypatch.setattr(service, "ManagementStore", lambda _: SimpleNamespace(
         profile=lambda _: {"configured": True, "profile": deepcopy(profile), "revision": 1}))
-    monkeypatch.setattr(service.model_service, "speed_view", lambda *args: deepcopy(example()))
+    view = example()
+    view["index_window"]["last_activity_date"] = TODAY.isoformat()
+    monkeypatch.setattr(service.model_service, "speed_view", lambda *args: deepcopy(view))
     repository = SimpleNamespace(athlete_settings=lambda _: SETTINGS)
     result = service.view(repository, "athlete", phase="SPECIAL_PREPARATION",
         now=datetime.combine(TODAY, datetime.min.time(), tzinfo=timezone.utc))

@@ -31,8 +31,8 @@ def test_plan_and_recording_use_identical_common_q(sport, indicator):
     p = profile(sport)
     parameters = speed_equivalence.prepare(p, sport=sport)
     offset = 7. if sport == "Ride" else 0.
-    velocity = (p["bounds_kmh"][2]+p["bounds_kmh"][3])/2
     pulse = (BOUNDS[2]+BOUNDS[3])/2-offset
+    velocity = zone_profile.speed_for_hr(p, pulse + offset)
     measured = unified_load.integrate(streams(pulse, velocity), bounds=BOUNDS, sport=sport,
         parameters=parameters, leading_indicator=indicator)
     settings = SimpleNamespace(zone_bounds_bpm=BOUNDS, hrmax_bpm=200,
