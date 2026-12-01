@@ -26,7 +26,24 @@ insert into public.onflows_athlete_analysis_state(athlete_alias,active_generatio
 do $$ declare a constant text:='prepared-views-contract'; role_name text; key1 text:=repeat('c',64); key2 text:=repeat('d',64);
  token uuid:=gen_random_uuid(); claim jsonb; state jsonb; payload jsonb:='{"value":12.345,"unchanged":true}'; d date; r bigint;
 begin
- assert (select count(*) from onflows_private.prepared_views where athlete_alias=a)=12,'Default views were not queued before opening';
+ assert (select count(*) from onflows_private.prepared_views where athlete_alias=a)=13,'Default views were not queued before opening';
+ assert exists(select 1 from onflows_private.prepared_views where athlete_alias=a and kind='energy'
+   and parameters='{}'::jsonb and is_default and last_requested_at is null),'Energy waited for the first visit';
+ -- Flush setup events before isolating the energy job.
+ perform onflows_private.flush_prepared_view_events(a);
+ delete from onflows_private.prepared_views where athlete_alias=a and kind<>'energy';
+ claim:=public.onflows_prepared_view('CLAIM_BACKGROUND',p_alias=>a,p_token=>token,p_model_key=>key1);
+ assert claim->>'kind'='energy';
+ state:=public.onflows_prepared_view('STORE',a,'energy','{}',token,(claim->>'revision')::bigint,
+   (claim->>'day')::date,key1,payload);
+ assert state->>'stored'='true';
+ state:=public.onflows_prepared_view('READ',a,'energy',p_model_key=>key2);
+ assert state->>'saved'='true' and state->>'ready'='false' and state->'payload'=payload
+   and state#>>'{preparation,status}'='UPDATING' and state#>>'{preparation,reason}'='MODEL_CHANGED',
+   'Energy disappeared or was shown as current during refresh';
+ assert not (public.onflows_prepared_view('READ',a,'energy','{"period_start":"2026-11-01"}',p_model_key=>key1) ? 'saved'),
+   'Different energy periods shared a saved report';
+ perform onflows_private.seed_prepared_views(a);
  -- The stable catalog row can have no date or sport metadata. The active
  -- recording is authoritative, including a corrected classification.
  insert into public.onflows_activity_catalog(activity_ref,athlete_alias,provider_activity_key)

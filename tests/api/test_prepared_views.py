@@ -17,6 +17,7 @@ HEADERS = {"Authorization":"Bearer prepared-test", "X-OnFlows-Athlete-Alias":"at
     ("speed","/api/v2/athlete/models/speed?sport=Run",{"sport":"Run"}),
     ("speed-load","/api/v2/athlete/models/speed-load",{}),
     ("response","/api/v2/athlete/response",{}),
+    ("energy","/api/v2/athlete/energy",{}),
     ("trainability","/api/v2/real/trainability?period_start=2026-11-01&period_end=2026-11-05",
         {"period_start":"2026-11-01","period_end":"2026-11-05"}),
     ("management-view","/api/v2/athlete/management/view?view=overview&projection=overview-v1",
@@ -134,6 +135,24 @@ def test_saved_program_never_substitutes_wrong_scope_or_old_errors(changes):
     repo = SimpleNamespace(prepared_view=Mock(return_value=state))
     with pytest.raises(HTTPException) as error:
         prepared_views.read(repo, 'ath-prepared', 'management-view')
+    assert error.value.status_code == 503
+
+
+def test_saved_energy_remains_visible_only_on_the_display_route(monkeypatch):
+    preparation = {'status': 'UPDATING', 'prepared_at': '2026-12-01T12:00:00+00:00',
+                   'evaluated_on': '2026-12-01', 'reason': 'INPUTS_CHANGED'}
+    report = {'today': '2026-12-01', 'days': [{'day': '2026-12-02', 'targets': None}]}
+    repo = SimpleNamespace(prepared_view=Mock(return_value={
+        'ready': False, 'saved': True, 'athlete_alias': 'ath-prepared', 'kind': 'energy',
+        'payload': report, 'preparation': preparation}))
+    monkeypatch.setenv("ONFLOWS_SERVICE_TOKEN", "prepared-test")
+    monkeypatch.setattr(dependencies, "repository", lambda: repo)
+    response = TestClient(main.app).get("/api/v2/athlete/energy", headers=HEADERS)
+    assert response.status_code == 200
+    assert response.json() == {**report, 'preparation': preparation}
+    repo.prepared_view.assert_called_once()
+    with pytest.raises(HTTPException) as error:
+        prepared_views.read(repo, 'ath-prepared', 'energy')
     assert error.value.status_code == 503
 
 

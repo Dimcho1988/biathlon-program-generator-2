@@ -127,6 +127,7 @@ export type RacePreparation = {
     targets: NonNullable<EnergyDay["targets"]>; weight_kg: number }[];
 };
 export type EnergyHistory = {
+  preparation?: { status: "READY" | "UPDATING"; prepared_at: string; evaluated_on: string; reason: string | null };
   schema_version: string;
   period_start: string;
   period_end: string;

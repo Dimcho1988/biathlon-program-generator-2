@@ -65,7 +65,7 @@ def _preparation(state, *, saved):
             "evaluated_on": evaluated_on, "reason": reason}
 
 
-def read(repository, alias, kind, parameters=None):
+def read(repository, alias, kind, parameters=None, *, allow_saved_energy=False):
     operation = getattr(repository, "prepared_view", None)
     if not callable(operation):
         raise pending()
@@ -75,7 +75,7 @@ def read(repository, alias, kind, parameters=None):
         if isinstance(state, dict) and state.get("limited") is True:
             raise HTTPException(429, "Подготвят се много изгледи. Опитай отново след малко.", headers={"Retry-After":"15"})
         saved = (isinstance(state, dict) and state.get("ready") is not True and state.get("saved") is True
-                 and kind in SAVED_MANAGEMENT_VIEWS)
+                 and (kind in SAVED_MANAGEMENT_VIEWS or (kind == "energy" and allow_saved_energy)))
         if not isinstance(state, dict) or (state.get("ready") is not True and not saved):
             raise pending()
         if state.get("athlete_alias") != alias or state.get("kind") != kind:
@@ -107,7 +107,7 @@ def read(repository, alias, kind, parameters=None):
                 active["capabilities"] = {**(active.get("capabilities") or {}), "automatic_publication": True}
             elif payload.get("schema_version") == "management-overview-v1":
                 payload["capabilities"] = {**(payload.get("capabilities") or {}), "automatic_publication": True}
-        if kind in SAVED_MANAGEMENT_VIEWS:
+        if kind in SAVED_MANAGEMENT_VIEWS or kind == "energy":
             preparation = _preparation(state, saved=saved)
             if preparation is not None:
                 # Both current and previous immutable pages retain their actual
@@ -177,7 +177,7 @@ def endpoint(kind):
                 if value == default:
                     continue
                 parameters[name] = jsonable_encoder(value)
-            payload = read(repository, alias, kind, parameters)
+            payload = read(repository, alias, kind, parameters, allow_saved_energy=kind == "energy")
             # Persisted page values are JSON, including the live sync overlay.
             # Render once in this worker thread; FastAPI must not recursively
             # copy the large dictionary a second time on the event loop.

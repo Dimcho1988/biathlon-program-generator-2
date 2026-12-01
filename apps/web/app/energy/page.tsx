@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 export default async function EnergyPage({
   searchParams,
 }: {
-  searchParams: Promise<{ start?: string; end?: string }>;
+  searchParams: Promise<{ start?: string; end?: string; view?: string }>;
 }) {
   const access = await currentAuthorizedAthlete();
   if (!access || !access.canViewRecovery)
@@ -24,6 +24,11 @@ export default async function EnergyPage({
     data = await getEnergyHistory(access.athleteAlias, q.start, q.end);
     const { projectEnergy } = await import("../../lib/energy");
     data = projectEnergy(data, access.isOwner || access.canViewPlan === true);
+    if (q.view === "forecast" && !q.start && !q.end && data.tomorrow && data.forecast_until) {
+      const start = data.tomorrow, end = data.forecast_until;
+      data = { ...data, period_start: start, period_end: end,
+        days: data.days.filter(day => start <= day.day && day.day <= end) };
+    }
   } catch (e) {
     return (
       <ErrorState
@@ -47,6 +52,7 @@ export default async function EnergyPage({
         <p>Оценен разход по участъци и хранителни цели за избрания ден.</p>
       </header>
       <EnergyDashboard
+        key={`${access.athleteAlias}:${data.today}:${data.period_start}:${data.period_end}`}
         data={data}
         canEdit={access.isOwner || access.canEditPlan}
       />

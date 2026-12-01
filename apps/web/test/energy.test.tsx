@@ -74,6 +74,16 @@ describe("energy review", () => {
     expect(html).not.toContain("Оценен разход до момента");
     expect(html).not.toContain("Подробности за тренировките");
   });
+  it("keeps the saved report visible during refresh with its timestamp and explicit date", () => {
+    const html = renderToStaticMarkup(<EnergyDashboard canEdit data={{ ...data, tomorrow: data.days[0].day,
+      preparation: { status: "UPDATING", prepared_at: "2026-11-13T20:00:00Z",
+        evaluated_on: "2026-11-13", reason: "DAY_CHANGED" } }} />);
+    expect(html).toContain("Обновява се.");
+    expect(html).toContain("2026-11-13T20:00:00Z");
+    expect(html).toContain("Дневни стойности");
+    expect(html).toContain("Провери отново");
+    expect(html).not.toContain("Хранителна цел за утре");
+  });
   it("does not display incomplete totals as zero or offer calorie targets", () => {
     const html = renderToStaticMarkup(
       <EnergyDashboard data={data} canEdit={false} />,
@@ -107,6 +117,7 @@ describe("energy review", () => {
     expect(report.days[0].nutrition_basis.forecast?.sessions).toHaveLength(1);
     const html = renderToStaticMarkup(<EnergyDashboard data={projected} canEdit={false}/>);
     expect(html).toContain("Прогноза за следващите 7 дни");
+    expect(html).toContain('href="/energy?view=forecast"');
     expect(html).toContain('max="2026-11-26"');
     expect(html).toContain("Прогнозен разход");
     expect(html).toContain("Отделна прогноза по плана");

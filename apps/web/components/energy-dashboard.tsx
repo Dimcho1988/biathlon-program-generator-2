@@ -3,6 +3,7 @@ import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import type { EnergyDay, EnergyHistory } from "../lib/energy";
+import { PreparedViewRetry } from "./prepared-view-retry";
 import { RaceNutrition } from "./race-nutrition";
 const macros = [
   ["carbohydrate", "Въглехидрати", "#159b8d", 4],
@@ -110,6 +111,8 @@ export function EnergyDashboard({ data, canEdit }: { data: EnergyHistory; canEdi
     ?? data.days.filter(d => d.day < data.today && dailyValue(d)).at(-1)?.day ?? data.days.at(-1)?.day ?? "");
   const [view, setView] = useState<"energy" | "g" | "kcal" | "fuel_g" | "fuel_kcal">(data.period_start > data.today ? "kcal" : "energy");
   const day = data.days.find(d => d.day === selected) ?? data.days.at(-1);
+  const preparation = data.preparation;
+  const updating = preparation?.status === "UPDATING";
   const fuel = view === "fuel_g" || view === "fuel_kcal";
   const fuelUnit = view === "fuel_g" ? "g" : "kcal";
   const fuelLabel = (d: EnergyDay) => macros.slice(0, 2).map(([k, label]) => `${label} ${n(dailyValue(d)?.[`${k}_${fuelUnit}`], 1)} ${fuelUnit}`).join(" · ");
@@ -121,14 +124,23 @@ export function EnergyDashboard({ data, canEdit }: { data: EnergyHistory; canEdi
   const max = Math.max(1, ...data.days.map(quantity));
   const legend = view === "energy" ? sources : fuel ? macros.slice(0, 2) : macros;
   return <>
-    <RaceNutrition proposals={data.race_preparation ?? []} canEdit={canEdit} />
+    {preparation && <div className={updating ? "energy-notice" : "energy-caption"}>
+      <p role={updating ? "status" : undefined}>{updating && "Обновява се. "}
+        Последен готов отчет от <time dateTime={preparation.prepared_at}>
+          {new Date(preparation.prepared_at).toLocaleString("bg-BG", { timeZone: data.timezone,
+            day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" })}
+        </time> ({data.timezone}).
+      </p>
+      {updating && <PreparedViewRetry compact />}
+    </div>}
+    <RaceNutrition proposals={data.race_preparation ?? []} canEdit={canEdit && !updating} />
     <section className="energy-panel">
       <form method="get" className="energy-period">
         <label>От<input type="date" name="start" required defaultValue={data.period_start} /></label>
         <label>До<input type="date" name="end" max={data.forecast_until ?? data.tomorrow ?? data.today} required defaultValue={data.period_end} /></label>
         <button className="action-button secondary">Покажи</button>
       </form>
-      {data.forecast_until && data.tomorrow && <Link href={`/energy?start=${data.tomorrow}&end=${data.forecast_until}`} className="action-button secondary">Прогноза за следващите 7 дни</Link>}
+      {data.forecast_until && data.tomorrow && <Link href="/energy?view=forecast" className="action-button secondary">Прогноза за следващите 7 дни</Link>}
       <div className="energy-heading"><h2>Дневна динамика</h2>
         <label>Показател<select value={view} onChange={e => setView(e.target.value as typeof view)}>
           <option value="energy">Енергоразход · kcal</option>
@@ -178,7 +190,7 @@ export function EnergyDashboard({ data, canEdit }: { data: EnergyHistory; canEdi
           <strong>{n(day.energy_sources?.[k])} <small>kcal</small></strong></article>)}</div>
         <p className="energy-caption">Тренировките включват разхода в покой за същото време. Той е изключен от останалите две стойности, така че няма двойно броене.</p></>}
         {day.reason && <p className="energy-notice">{day.reason}</p>}
-        <h3>{day.day === data.tomorrow ? "Хранителна цел за утре" : "Хранителни цели"}</h3>
+        <h3>{day.day === data.tomorrow && !updating ? "Хранителна цел за утре" : "Хранителни цели"}</h3>
         {day.nutrition_basis?.race_loading && <p className="energy-notice">Прието въглехидратно зареждане за този ден. Обичайна цел: {n(day.base_targets?.kcal)} kcal.</p>}
         {day.targets?.kcal != null && <div className="energy-total"><span>Препоръчителен прием</span>
           <strong>{n(day.targets.kcal)} <small>kcal</small></strong></div>}
@@ -203,7 +215,7 @@ export function EnergyDashboard({ data, canEdit }: { data: EnergyHistory; canEdi
         </> : <p>За хранителна цел са необходими тегло и данни за възрастта. При непълнолетни целите се определят индивидуално.</p>}
         <Link className="action-button secondary" href={`/assistant?energy_date=${encodeURIComponent(day.day)}`}>Обсъди меню с ИИ</Link>
       </section>
-      <ProfileForm key={`${day.day}-${data.profile_revision}`} data={data} day={day} canEdit={canEdit} />
+      <ProfileForm key={`${day.day}-${data.profile_revision}`} data={data} day={day} canEdit={canEdit && !updating} />
       {day.status !== "FORECAST" && <details className="energy-panel"><summary>Подробности за тренировките</summary>
         {day.activities.length === 0 ? <p>Няма записани активности за деня.</p> : day.activities.map(a => <details key={a.activity_ref}>
           <summary>{a.method === "STRENGTH_MET" ? "Силова тренировка" : a.sport} · {n(a.duration_s / 60)} min · {n(a.kcal)} kcal
