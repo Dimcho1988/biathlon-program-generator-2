@@ -5,7 +5,7 @@ import {isCalendarDate} from "./training-status";
 const SPEED_LOAD_VERSIONS = ["independent-speed-load-causal-ti-v1", "independent-speed-load-causal-ti-v2-adjacent-tmax",
   "independent-speed-load-causal-ti-v3-weighted-downward-tmax", "independent-speed-load-causal-ti-v4-descent-rest",
   "speed-load-common-profile-v5-relative-rest", "speed-load-common-profile-v6-retrospective-tests",
-  "speed-load-common-profile-v7-raw-speed-coordinate"] as const;
+  "speed-load-common-profile-v7-raw-speed-coordinate","speed-load-v8-normative-cs"] as const;
 
 export interface SpeedLoad {
   schema_version:"speed-load-history-v1"; model_version:typeof SPEED_LOAD_VERSIONS[number];

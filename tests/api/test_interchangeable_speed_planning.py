@@ -66,7 +66,7 @@ def test_stale_hr_then_no_hr_uses_the_available_speed_basis_for_a_bounded_draft(
     assert speed["index_window"]["last_activity_date"] is None
     assert speed["active_test_count"] == test_count
     if test_count:
-        assert all(z["source"] == "INITIAL_V50_V6_ESTIMATE" for z in speed["speed_zones"]["zones"][:4])
+        assert all(z["source"] == "NORMATIVE_HRMAX_CS" for z in speed["speed_zones"]["zones"][:4])
     else:
         assert speed["status"] == "INITIAL_HEURISTIC", speed["initial_threshold"]
         assert speed["speed_role"] == "RAW_MOVING_SPEED"
@@ -97,9 +97,9 @@ def test_freshness_boundary_is_evaluated_when_model_is_selected(future_days):
     target_day = TODAY+timedelta(days=future_days)
     capacity = engine.capacity_for(method, settings, speed, context, target_day)
     assert capacity is not None and capacity["capacity_source"] == "SPEED_DURATION"
-    # Legacy metadata cannot bypass the existing stale-observation gate.
+    # Once the curve is selected, a separate pulse-index gate cannot replace its zones.
     speed["index_freshness"]["version"] = "unknown-selector"
-    assert engine.capacity_for(method, settings, speed, context, target_day) is None
+    assert engine.capacity_for(method, settings, speed, context, target_day) == capacity
 
 
 @pytest.mark.parametrize("policy", ["freshness", "historical"])

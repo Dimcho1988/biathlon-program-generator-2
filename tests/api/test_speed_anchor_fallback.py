@@ -43,13 +43,13 @@ def test_stale_paired_index_yields_to_accepted_test_mapping(age, current, tests)
     if not current:
         assert "STALE_PAIRED_INDEX_EXCLUDED" in full["warnings"]
         assert full["dosing_model"]["status"] == "UNAVAILABLE"
-        assert all(z["source"] == "INITIAL_V50_V6_ESTIMATE" for z in full["speed_zones"]["zones"][:4])
+        assert all(z["source"] == "NORMATIVE_HRMAX_CS" for z in full["speed_zones"]["zones"][:4])
     assert full["index_freshness"] == fast["index_freshness"]
     assert full["index_summary"] == fast["index_summary"]
     assert component_load_context.context_from_speed_view(full) == component_load_context.context_from_speed_view(fast)
     profile = full["speed_zones"]
     assert profile["calibration_eligible"] is False and profile["is_measured_hr"] is False
-    for hr in profile["reference_bounds_bpm"]:
+    for hr in profile["mapping_hr_bpm"]:
         speed = zone_profile.speed_for_hr(profile, hr)
         assert zone_profile.hr_for_speed(profile, speed) == pytest.approx(hr)
     assert repo.summaries == original and repo.saved == []
@@ -67,7 +67,7 @@ def test_each_band_requires_recent_support_and_may_use_current_general_index():
     assert result["index_freshness"]["bands"]["Z3"]["status"] == "STALE"
     assert result["index_summary"]["Z3"]["index"] is None
     assert result["index_summary"]["GENERAL"]["count"] == 2
-    assert result["speed_zones"]["zones"][2]["source"] == "GENERAL_PAIRED_INDEX"
+    assert result["speed_zones"]["zones"][2]["source"] == "NORMATIVE_HRMAX_CS"
 
 
 def test_recent_invalid_hr_cannot_refresh_stale_paired_indices():
@@ -79,7 +79,7 @@ def test_recent_invalid_hr_cannot_refresh_stale_paired_indices():
     assert result["index_freshness"]["last_observation_date"] == (NOW.date()-timedelta(days=28)).isoformat()
     assert result["index_window"]["last_activity_date"] is None
     assert all(row["index"] is None for row in result["index_summary"].values())
-    assert result["speed_zones"]["zones"][2]["source"] == "INITIAL_V50_V6_ESTIMATE"
+    assert result["speed_zones"]["zones"][2]["source"] == "NORMATIVE_HRMAX_CS"
 
 
 def test_explicit_hr_artifact_cannot_refresh_paired_support_even_with_stable_raw_values():
@@ -101,7 +101,7 @@ def test_explicit_hr_artifact_cannot_refresh_paired_support_even_with_stable_raw
     assert result["index_freshness"]["bands"]["Z3"]["age_days"] == 28
     assert result["index_freshness"]["bands"]["Z3"]["status"] == "STALE"
     assert result["index_summary"]["Z3"]["index"] is None
-    assert result["speed_zones"]["zones"][2]["source"] == "INITIAL_V50_V6_ESTIMATE"
+    assert result["speed_zones"]["zones"][2]["source"] == "NORMATIVE_HRMAX_CS"
 
 
 def test_freshness_is_relative_to_historical_calibration_day():
@@ -152,8 +152,8 @@ def test_new_valid_sensor_observation_restores_paired_mapping_without_losing_tes
     before = service.speed_view(repo, "ath-test", "Run")
     repo.add("new", -1)
     after = service.speed_view(repo, "ath-test", "Run")
-    assert before["speed_zones"]["zones"][2]["source"] == "INITIAL_V50_V6_ESTIMATE"
-    assert after["speed_zones"]["zones"][2]["source"] == "PAIRED_INDEX"
+    assert before["speed_zones"]["zones"][2]["source"] == "NORMATIVE_HRMAX_CS"
+    assert after["speed_zones"]["zones"][2]["source"] == "NORMATIVE_HRMAX_CS"
     assert before["active_test_keys"] == after["active_test_keys"] == ["0"]
     assert after["index_summary"]["Z3"]["count"] == 2
     assert after["index_freshness"]["excluded_bands"] == []
@@ -188,11 +188,10 @@ def test_without_hr_tests_map_to_saved_hrmax_percentages_in_each_sport(sport, ma
     assert profile["reference_hrmax_bpm"] == maximum
     assert profile["reference_bounds_bpm"] == list(bounds)
     assert result["sport_hr_policy"]["sport_zone_bounds_bpm"] == [b-offset for b in bounds]
-    assert all(z["source"] == "INITIAL_V50_V6_ESTIMATE" for z in profile["zones"][:4])
+    assert all(z["source"] == "NORMATIVE_HRMAX_CS" for z in profile["zones"][:4])
     for i, row in enumerate(result["hr_model"]["zones"][:4]):
         assert row["hr_bpm"] == bounds[i+1]-offset
-        assert row["speed_kmh"] == pytest.approx(zone_profile.initial_speed(
-            100*bounds[i+1]/maximum, profile["v50_kmh"], profile["v6_kmh"], cycling=sport=="Ride"))
+        assert row["speed_kmh"] == pytest.approx(zone_profile.speed_for_hr(profile, bounds[i+1]))
     target_hr = bounds[3]-offset
     forward = service.speed_view(repo, "ath-test", sport, hr_bpm=target_hr)["prediction"]
     inverse = service.speed_view(repo, "ath-test", sport, speed_kmh=forward["speed_kmh"])["prediction"]

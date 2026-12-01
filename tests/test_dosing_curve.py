@@ -47,16 +47,16 @@ def test_exact_30_70_mean_preserves_both_sources_and_both_inverses():
         curve.speed(curve.times[-1]*1.01)
 
 
-def test_paired_speed_edges_are_preserved_when_capacity_uses_the_blend():
+def test_normative_edges_and_capacity_use_the_selected_blend():
     view=example()
     curve=dosing_curve.from_view(view)
     predictor=dosing_curve.Predictor(curve,BOUNDS,205,INDICES)
     for row in view["dosing_model"]["zone_comparison"]:
         hr,t=row["hr_bpm"],row["duration_s"]
-        expected=100*hr/205/INDICES[row["zone"]]["index"]
+        expected=view["dosing_model"]["speed_zones"]["bounds_kmh"][int(row["zone"][1:])]
         assert predictor.speed_for_hr(hr) == pytest.approx(expected)
         assert predictor.hr_for_speed(expected) == pytest.approx(hr)
-        assert row["source"] == "INDEX"
+        assert row["source"] == "NORMATIVE_HRMAX_CS"
         if t is None:
             with pytest.raises(ValueError): predictor.duration(hr)
         else:

@@ -149,7 +149,7 @@ class Predictor:
 
 
 class ZonalPredictor:
-    """Invert one common accounting profile without moving measured TI edges.
+    """Use the sport-specific normative HR/CS profile.
 
     Expert duration bounds are diagnostic only. The selected continuous V(t)
     is inverted at the accepted boundary, never used to replace that boundary.
@@ -170,8 +170,9 @@ class ZonalPredictor:
             self.hrmax+self.normalization_offset_bpm, indices, sport=sport, tests=tests)
         if self.profile["status"] != "AVAILABLE":
             raise ValueError(self.profile.get("reason") or "Common profile unavailable")
-        self.min_hr, self.max_hr = self.bounds[0], self.bounds[-1]
-        self.speed_range = (self.profile["bounds_kmh"][0], self.profile["bounds_kmh"][-1])
+        self.min_hr = self.profile["mapping_hr_bpm"][0] - self.normalization_offset_bpm
+        self.max_hr = self.profile["mapping_hr_bpm"][-1] - self.normalization_offset_bpm
+        self.speed_range = (self.profile["mapping_speed_kmh"][0], self.profile["mapping_speed_kmh"][-1])
         self.anchors = []
         for i, zone in enumerate(("Z1", "Z2", "Z3", "Z4")):
             speed = self.profile["bounds_kmh"][i+1]
@@ -183,7 +184,7 @@ class ZonalPredictor:
             self.anchors.append({"zone": zone, "hr_bpm": self.bounds[i+1],
                 "duration_s": duration, "speed_kmh": speed,
                 "duration_min_s": TMAX_RANGES_S[zone][0], "duration_max_s": TMAX_RANGES_S[zone][1],
-                "candidate_duration_s": duration, "candidate_speed_kmh": speed,
+                "candidate_duration_s": None, "candidate_speed_kmh": None,
                 "candidate_reason": "BOUNDARY_PRESERVED", "source": "INDEX" if "INDEX" in source else source,
                 "boundary_source": source, "index": (indices.get(zone) or {}).get("index"),
                 "count": (indices.get(zone) or {}).get("count", 0), "reason": None})

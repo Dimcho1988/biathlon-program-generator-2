@@ -20,21 +20,18 @@ def expert_capacity_contexts(monkeypatch):
                          for sport in sports})
 
 
-def test_sport_specific_speed_converts_to_equal_effort_with_transparent_fallback():
-    def mapping(sport,index):
-        return model.zone_mapping({"GENERAL":{"index":index,"count":1,"seconds":600}},BOUNDS,200,sport)[0]
-    run=mapping("Run",5);ride=mapping("Ride",2.5)
-    a=model.convert_speed(run,15);b=model.convert_speed(ride,30)
-    assert a["zone"]==b["zone"]=="Z3"
-    assert a["coefficient"]==b["coefficient"]==pytest.approx(.9375)
-    assert b["sport_hr_bpm"]==143 and a["sport_hr_bpm"]==150
-    assert run["uses_general_index"] and ride["uses_general_index"]
-    assert model.convert_speed(ride,60) is None
-    assert model.zone_mapping({},BOUNDS,200,"Ride")== (None,"NO_PRIOR_SPORT_INDEX")
-    fallback,_=model.zone_mapping({"GENERAL":{"index":5,"count":1,"seconds":600},"Z2":{"index":50,"count":1,"seconds":600}},BOUNDS,200,"Run")
-    assert fallback["mapping_basis"]=="GENERAL_CONFLICT_FALLBACK"
-    assert fallback["bounds_kmh"]==[10,12,14,16,18,20]
-    assert model.zone_mapping({"Z1":{"index":5,"count":1,"seconds":600},"Z2":{"index":50,"count":1,"seconds":600}},BOUNDS,200,"Run")[1]=="NONMONOTONE_INDEX_BOUNDARIES"
+def test_sport_specific_speed_uses_the_same_norm_and_cycling_offset():
+    def mapping(sport, index):
+        return model.zone_mapping({"Z3":{"index":index,"count":1,"seconds":600}},BOUNDS,200,sport)[0]
+    run, ride = mapping("Run", 5), mapping("Ride", 2.5)
+    v = model.speed_at_reference_hr(run, 150)
+    a, b = model.convert_speed(run, v), model.convert_speed(ride, 2*v)
+    assert a["zone"] == b["zone"] == "Z3"
+    assert a["coefficient"] == pytest.approx(b["coefficient"])
+    assert b["sport_hr_bpm"] == pytest.approx(143)
+    assert a["sport_hr_bpm"] == pytest.approx(150)
+    assert model.convert_speed(ride, 100) is None
+    assert model.zone_mapping({},BOUNDS,200,"Ride") == (None,"ABSOLUTE_SPEED_EVIDENCE_REQUIRED")
 
 
 def test_treadmill_can_use_prior_running_index_but_not_same_day_or_future_hr():
@@ -103,8 +100,8 @@ def test_speed_load_is_causal_independent_and_preserves_uncovered_history():
     assert result["classified_minutes"]==pytest.approx(20)
     assert result["recorded_minutes"]==pytest.approx(40) and result["coverage_percent"]==pytest.approx(50)
     assert result["status"]=="PARTIAL" and result["load_role"]=="INDEPENDENT_SPEED_VIEW_OF_SHARED_KERNEL"
-    z3=result["zones"][2]
-    assert z3["minutes"]==pytest.approx(20) and z3["equivalent_minutes"]==pytest.approx(18.75)
+    z4=result["zones"][3]
+    assert z4["minutes"]==pytest.approx(20) and z4["equivalent_minutes"]==pytest.approx(20*.8140986084)
     assert len(result["daily"])==20  # First observed day through today, five zones.
     assert repo.__dict__==before
     # Current activity HR and same-day/future indices cannot explain its own Q.
@@ -175,7 +172,7 @@ def test_custom_report_dates_include_both_boundaries_and_prior_calibration():
     assert result["start_date"]==start.isoformat() and result["end_date"]==end.isoformat()
     assert [a["activity_ref"] for a in result["activities"]]==["first","last"]
     assert result["classified_minutes"]==pytest.approx(20)
-    assert result["zones"][2]["equivalent_minutes"]==pytest.approx(18.75)
+    assert result["zones"][3]["equivalent_minutes"]==pytest.approx(20*.8140986084)
     assert len(result["daily"])==15
     assert sum(d["effective_load"] for d in result["daily"] if d["zone"]=="Z3")==pytest.approx(result["zones"][2]["effective_load"])
     one=model.history_view(repo,"authorized-athlete",today=TODAY,period_start=end,period_end=end)
@@ -216,7 +213,7 @@ def test_analysis_date_matches_prior_day_default_and_excludes_later_activities()
     assert anchored["end_date"]==end.isoformat()
     assert [a["activity_ref"] for a in anchored["activities"]]==["prior","boundary"]
     assert anchored["classified_minutes"]==pytest.approx(10)
-    assert anchored["zones"][2]["equivalent_minutes"]==pytest.approx(9.375)
+    assert anchored["zones"][3]["equivalent_minutes"]==pytest.approx(10*.8140986084)
 
 
 @pytest.mark.parametrize("timezone_name,instant,local_day", [
@@ -308,7 +305,7 @@ def test_rolling_chart_ratios_match_original_daily_statistics_for_short_and_full
 def test_prepared_integration_converter_matches_reference_exactly_at_zone_edges_and_finite_speeds(sport, index):
     import math
     import numpy as np
-    mapping, _ = model.zone_mapping({"GENERAL": {"index": index, "count": 1, "seconds": 600}}, BOUNDS, 200, sport)
+    mapping, _ = model.zone_mapping({"Z3": {"index": index, "count": 1, "seconds": 600}}, BOUNDS, 200, sport)
     convert = model._integration_converter(mapping)
     edges = mapping["bounds_kmh"]
     speeds = [None, False, -1., 0., float("nan"), float("inf"), -float("inf")]
@@ -333,14 +330,12 @@ def test_speed_spill_is_per_activity_and_uses_current_individual_capacity(monkey
                                  "fingerprint": str(capacities)}})
     result = model.history_view(repo, "authorized-athlete", today=TODAY)
     today = {row["zone"]: row["effective_load"] for row in result["daily"] if row["date"] == TODAY.isoformat()}
-    assert today["Z3"] == pytest.approx(18.75)
-    # Each Q=7 is below 50% of Tmax=20, although the daily sum is above 50%.
-    assert today["Z1"] == today["Z2"] == pytest.approx(33.75)
-    assert today["Z4"] == 0.
-    capacities["Z3"] = 10.
+    single_q = {z: (10*.8140986084 if z == "Z4" else 0.) for z in model.COMPONENTS}
+    expected = model.calculate_component_load(single_q, capacities)["effective"]
+    assert today == pytest.approx({z: 2*expected[z] for z in model.ZONES})
+    capacities["Z4"] = 10.
     changed = model.history_view(repo, "authorized-athlete", today=TODAY)
-    today = {row["zone"]: row["effective_load"] for row in changed["daily"] if row["date"] == TODAY.isoformat()}
-    assert today["Z2"] == pytest.approx(37.5)
-    assert today["Z4"] == pytest.approx(5.625)
-    assert today["Z1"] == pytest.approx(33.75)
-    assert today["Z5"] == 0.
+    later = {row["zone"]: row["effective_load"] for row in changed["daily"] if row["date"] == TODAY.isoformat()}
+    adjusted = model.calculate_component_load(single_q, capacities)["effective"]
+    assert later == pytest.approx({z: 2*adjusted[z] for z in model.ZONES})
+    assert later != today

@@ -639,40 +639,28 @@ def _capacity_for_impl(method, settings, speed, context, today, allow_fallback=T
     test_mapping = False
     heuristic = (speed or {}).get("status") == "INITIAL_HEURISTIC"
     if predictor is not None:
-        from biathlon.zone_profile import _accepted_tests
-        mapping_source = predictor.metadata(target_hr)["hr_prediction_source"]
-        test_mapping = (use_model_prior and allow_fallback and bool(tests)
-            and len(_accepted_tests(tests, speed.get("sport", "Run"))) == len(tests)
-            and mapping_source in {"INITIAL_V50_V6_ESTIMATE", "TEST_CURVE_CONFLICT_FALLBACK"})
-        recent = (speed.get("index_window") or {}).get("last_activity_date")
-        index_reference_day = today
-        freshness = speed.get("index_freshness") or {}
-        if freshness.get("version") == speed_anchor_policy.VERSION:
+        # Fresh paired observations have already been admitted (or excluded)
+        # when the working curve was selected. They do not gate its HR scale.
+        blend = isinstance(predictor, dosing_curve.Predictor)
+        test_mapping = bool(tests) and not blend and use_model_prior and allow_fallback
+        if not heuristic and (blend or not tests) and (speed.get("index_freshness") or {}).get("version") != speed_anchor_policy.VERSION:
             try:
-                selected_on = date.fromisoformat(freshness.get("as_of") or "")
-            except ValueError:
-                selected_on = None
-            if selected_on is not None and selected_on <= today:
-                # Future prescriptions share the model selected at generation.
-                # A later generation reevaluates recency before selecting it.
-                index_reference_day = selected_on
-        if not heuristic and not test_mapping and (not recent or (index_reference_day - date.fromisoformat(recent)).days > speed_anchor_policy.MAX_INDEX_AGE_DAYS):
-            reasons.append("STALE_HR_SPEED_INDEX")
-        if not heuristic and (speed.get("index_summary", {}).get(zone) or {}).get("count", 0) < 3:
-            reasons.append("INSUFFICIENT_COMPARABLE_INDEX_OBSERVATIONS")
+                last = date.fromisoformat((speed.get("index_window") or {})["last_activity_date"])
+                current = 0 <= (today - last).days <= speed_anchor_policy.MAX_INDEX_AGE_DAYS
+            except (KeyError, TypeError, ValueError):
+                current = False
+            if not current:
+                reasons.append("STALE_HR_SPEED_INDEX")
         try:
             velocity = predictor.speed_for_hr(target_hr)
             duration = predictor.duration(target_hr)
-            if predictor.metadata(target_hr)["hr_prediction_source"] not in {"INDEX", "COACH_INDEX_TEST_BLEND"}:
-                reasons.append("HR_MAPPING_USES_EXPERT_ANCHOR")
             # The broad reference curve is not an athlete-supported domain.
             if not tests or not min(t["duration_s"] for t in tests) <= duration <= max(t["duration_s"] for t in tests):
                 reasons.append("OUTSIDE_OBSERVED_TEST_DURATION_SUPPORT")
         except ValueError:
             reasons.append("BOUNDARY_OUTSIDE_CURVE_DOMAIN" if velocity is not None else "OUTSIDE_HR_SPEED_PREDICTION_RANGE")
     prior_reasons = {"INSUFFICIENT_INDEPENDENT_TEST_DURATIONS", "OUTSIDE_OBSERVED_TEST_DURATION_SUPPORT"}
-    mapping_priors = {"HR_MAPPING_USES_EXPERT_ANCHOR", "INSUFFICIENT_COMPARABLE_INDEX_OBSERVATIONS"}
-    prior_allowed = use_model_prior and allow_fallback and reasons and set(reasons) <= prior_reasons | mapping_priors
+    prior_allowed = use_model_prior and allow_fallback and reasons and set(reasons) <= prior_reasons
     # The separate 30/70 curve is an explicit coaching estimate, including its
     # extrapolated part. Existing fallback settings still control whether such
     # estimates may prescribe a dose; stale/invalid data remain disqualifying.
@@ -680,7 +668,7 @@ def _capacity_for_impl(method, settings, speed, context, today, allow_fallback=T
     blend_allowed = (isinstance(predictor, dosing_curve.Predictor)
         and (use_model_prior or observed_curve_support(tests, duration))
         and (not reasons or allow_fallback
-             and set(reasons) <= prior_reasons | mapping_priors))
+             and set(reasons) <= prior_reasons))
     if (not reasons or prior_allowed or blend_allowed) and duration is not None:
         source = ("INITIAL_HEURISTIC" if heuristic else "BLENDED_DOSING_CURVE" if blend_allowed
                   else "TEST_CURVE_INITIAL_HR_ESTIMATE" if test_mapping else "SPEED_DURATION_PRIOR" if prior_allowed else "SPEED_DURATION")
@@ -688,7 +676,7 @@ def _capacity_for_impl(method, settings, speed, context, today, allow_fallback=T
         model_version = dosing_curve.VERSION if blend_allowed else speed["model_version"]
     else:
         outside_curve = (predictor is not None and velocity is not None and use_model_prior
-                         and set(reasons) <= prior_reasons | mapping_priors | {"BOUNDARY_OUTSIDE_CURVE_DOMAIN"})
+                         and set(reasons) <= prior_reasons | {"BOUNDARY_OUTSIDE_CURVE_DOMAIN"})
         if not allow_fallback or ((predictor is not None or (speed or {}).get("status") in {"CALIBRATED", "PRELIMINARY", "INITIAL_HEURISTIC"}) and not outside_curve):
             return None
         # Expert continuous capacity at the upper zone edge; explicitly NOT
@@ -708,7 +696,7 @@ def _capacity_for_impl(method, settings, speed, context, today, allow_fallback=T
             "expert_capacity_position": prior_anchor.get("duration_position") if source == "EXPERT_CONTINUOUS_TREF" and prior_anchor else None,
             "target_hr_bpm": _round(target_hr), "target_speed_kmh": _round(velocity) if velocity else None,
             "model_version": model_version, "fallback_reasons": reasons,
-            "capacity_confidence": "COACH_30_70_ESTIMATE" if source == "BLENDED_DOSING_CURVE" else "TEST_CURVE_WITH_ESTIMATED_HR_MAPPING" if source == "TEST_CURVE_INITIAL_HR_ESTIMATE" else "INDIVIDUAL_TESTS_AND_RECENT_INDEX" if source == "SPEED_DURATION" else "INDIVIDUALLY_SCALED_EXPERT_SHAPE" if source == "SPEED_DURATION_PRIOR" else "EXPERT_REFERENCE",
+            "capacity_confidence": "COACH_30_70_ESTIMATE" if source == "BLENDED_DOSING_CURVE" else "TEST_CURVE_WITH_ESTIMATED_HR_MAPPING" if source == "TEST_CURVE_INITIAL_HR_ESTIMATE" else "INDIVIDUAL_TESTS_NORMATIVE_HR" if source == "SPEED_DURATION" else "INDIVIDUALLY_SCALED_EXPERT_SHAPE" if source == "SPEED_DURATION_PRIOR" else "EXPERT_REFERENCE",
             "target_zone_working_bounds_bpm": [low, high],
             "supported_test_duration_s": [min(t["duration_s"] for t in tests), max(t["duration_s"] for t in tests)] if tests else None,
             "speed_role": "RAW_MOVING_SPEED" if heuristic and velocity is not None else "FLAT_EQUIVALENT_REFERENCE_NOT_TERRAIN_PACE",

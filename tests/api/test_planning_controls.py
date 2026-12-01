@@ -126,11 +126,12 @@ def test_model_prior_is_explicit_and_does_not_bypass_stale_or_exploratory_data()
     speed['index_summary']={f'Z{i+1}':{'index':100*settings.zone_bounds_bpm[i+1]/settings.hrmax_bpm/(curve.speed(t)*3.6),'count':3,'seconds':1800.} for i,t in enumerate((15300.,9900.,3000.,1500.))}
     method=next(m for m in resolved_methods({}) if m['zone']=='Z3')
     cap=engine.capacity_for(method,settings,speed,engine._capacity_context(speed,settings),TODAY,use_model_prior=True)
-    assert cap['capacity_source']=='SPEED_DURATION_PRIOR'
+    assert cap['capacity_source']=='TEST_CURVE_INITIAL_HR_ESTIMATE'
+    current_cap = cap
     assert cap['target_speed_kmh']>0
     speed['index_window']['last_activity_date']=(TODAY-timedelta(days=20)).isoformat()
     cap=engine.capacity_for(method,settings,speed,engine._capacity_context(speed,settings),TODAY,use_model_prior=True)
-    assert cap is None  # Reject stale mapping; never replace an available curve with expert Tmax.
+    assert cap == current_cap  # An independent measured test retains its normative HR scale.
     speed['tests'][0]['payload']['maximal']=False
     assert engine._capacity_context(speed,settings)[0] is None
 

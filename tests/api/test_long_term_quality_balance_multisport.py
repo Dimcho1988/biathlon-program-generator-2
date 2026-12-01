@@ -15,10 +15,10 @@ from tests.api.test_readiness_adaptive_plan_v2 import assert_rolling_budgets
 
 def sport_curve(repo, sport, today):
     """Two measured anchors and recent HR indices, independently per means."""
-    multiplier = 20. / 22. if sport == "NordicSki" else 1.
-    tests = [{"duration_s": duration, "speed_kmh": speed * multiplier,
+    anchors = ((600., 20.), (7200., 15.)) if sport == "NordicSki" else ((600., 22.), (7200., 15.))
+    tests = [{"duration_s": duration, "speed_kmh": speed,
               "maximal": True, "test_mode": "STRICT"}
-             for duration, speed in ((600., 22.), (7200., 15.))]
+             for duration, speed in anchors]
     curve = speed_duration.calibrated(tests)
     durations = ((18000., 10800., 3600., 1800.) if sport == "NordicSki"
                  else (12600., 9000., 2700., 1200.))

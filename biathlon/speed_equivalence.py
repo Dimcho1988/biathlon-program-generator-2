@@ -59,11 +59,21 @@ def evaluate_hr(parameters, hr_bpm, *, bounds=None, offset_bpm=0., zone=None):
     value = min(value, edges[-1])
     row = next((r for r in (parameters or {}).get("zones", ()) if r["zone"] == zone), {})
     ratio = row.get("boundary_ratio") if row.get("status") == "AVAILABLE" else None
-    coefficient = relative_coefficient(value, edges[index], edges[index+1], zone, boundary_ratio=ratio,
+    position = (value-edges[index])/(edges[index+1]-edges[index])
+    pulse_knots = (parameters or {}).get("accounting_hr_bpm")
+    if ratio is not None and pulse_knots and list(edges) == parameters["reference_bounds_bpm"]:
+        from .zone_profile import interpolate
+        speed = interpolate(value, pulse_knots, parameters["accounting_speed_kmh"])
+        low, high = row["low_kmh"], row["high_kmh"]
+        position = (speed-low)/(high-low)
+        coordinate = (speed, low, high)
+    else:
+        coordinate = (value, edges[index], edges[index+1])
+    coefficient = relative_coefficient(*coordinate, zone, boundary_ratio=ratio,
         expert_coefficient=row.get("coefficient") if ratio is not None else None)
     return {"status": "AVAILABLE" if coefficient is not None else "UNAVAILABLE",
             "zone": zone, "coefficient": coefficient,
-            "hr_bpm": hr_bpm, "relative_position": (value-edges[index])/(edges[index+1]-edges[index]),
+            "hr_bpm": hr_bpm, "relative_position": position,
             "basis": "COMMON_SPEED_PROFILE" if ratio is not None else "HR_ONLY_RELATIVE_BOUNDS"}
 
 
@@ -175,6 +185,16 @@ def prepare(profile=None, *, sport="Run", tref_minutes=None, tref_version=None, 
               "equivalent_time_unit": "SECONDS_AT_EACH_ZONE_REFERENCE",
               "normalized_q_unit": "DIMENSIONLESS_EQUIVALENT_TIME_DIVIDED_BY_TREF",
               "reference_policy": "CURRENT_INDIVIDUAL_CURVE_RETROSPECTIVE_COMPARISON"}
+    if profile.get("mapping_hr_bpm") and classification_valid:
+        # Preserve the zone-specific Q kernel. Interior normative knots make
+        # HR and speed yield the same Q even across a change of slope. Beyond
+        # 98% the final segment is for accounting only, never a sprint HR.
+        edges = profile["reference_bounds_bpm"]
+        knots = dict(zip(edges, profile["bounds_kmh"]))
+        knots.update((h, v) for h, v in zip(profile["mapping_hr_bpm"], profile["mapping_speed_kmh"])
+                     if edges[0] < h < edges[-1] and profile["bounds_kmh"][0] < v < profile["bounds_kmh"][-1])
+        result.update(reference_bounds_bpm=list(edges), accounting_hr_bpm=sorted(knots),
+                      accounting_speed_kmh=[knots[h] for h in sorted(knots)])
     result["parameters_version"] = sha256(json.dumps(result, sort_keys=True, allow_nan=False,
                                                     separators=(",", ":")).encode()).hexdigest()
     return result

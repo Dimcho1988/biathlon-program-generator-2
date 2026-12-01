@@ -19,10 +19,10 @@ from zoneinfo import ZoneInfo
 import pandas as pd
 from fastapi import HTTPException
 from biathlon.constants import COMPONENTS, fresh_parameters
-from biathlon import speed_equivalence
-from biathlon.equivalence import equivalence_slope, EQUIVALENCE_VERSION
+from biathlon import preliminary_capacity, speed_equivalence, zone_profile
+from biathlon.equivalence import EQUIVALENCE_VERSION
 from biathlon.component_load import calculate_component_load, VERSION as COMPONENT_LOAD_VERSION
-from biathlon.physiology import linear_equivalence_coefficient, compute_daily_load_history, compute_load_statistics, rolling_load_statistics
+from biathlon.physiology import compute_daily_load_history, compute_load_statistics, rolling_load_statistics
 from biathlon.sport_heart_rate import reference_offset, policy
 from vflat_b65.sports import speed_model_versions, supports_speed_load, is_treadmill, is_nordic, is_running
 from vflat_b65.load import VERSION as LOAD_SAMPLES_VERSION
@@ -33,7 +33,7 @@ from .trainability_history import usable_admission, history_from_calendar, read_
 from .trainability import MIN_SECONDS_BY_BAND, MAX_GAP_SECONDS
 from .component_load_context import read_contexts
 
-VERSION="speed-load-common-profile-v7-raw-speed-coordinate"
+VERSION="speed-load-v8-normative-cs"
 COMPARISON_VERSION = speed_equivalence.VERSION
 ZONES=tuple(f"Z{i}" for i in range(1,6))
 logger = logging.getLogger("uvicorn.error")
@@ -49,66 +49,31 @@ def finite_positive(value):
 
 
 def zone_mapping(indices, bounds, hrmax, sport):
-    """Continuous speed boundaries; expose any use of the overall TI.
-
-An unavailable zone can use a measured GENERAL index for this same sport.
-This is an explicit extrapolative estimate, never a fabricated zonal index.
-Conflicting zonal boundaries can use the whole measured GENERAL relationship;
-without that support the map remains unavailable. No boundaries are sorted.
-"""
-    if not finite_positive(hrmax) or len(bounds)!=6 or not all(finite_positive(b) for b in bounds) or not all(a<b for a,b in zip(bounds,bounds[1:])):
-        return None,"HR_PROFILE_REQUIRED"
-    def usable(name):
-        band=indices.get(name) or {}
-        return (finite_positive(band.get("index")) and band.get("count",0)>=1
-                and band.get("seconds",0)>=MIN_SECONDS_BY_BAND[name])
-    selected=[]
-    for zone in ZONES:
-        key=zone if usable(zone) else "GENERAL" if usable("GENERAL") else None
-        if key is None:
-            break
-        selected.append({"zone":zone,"index":indices[key]["index"],"index_source":key,
-                         "count":indices[key]["count"],"seconds":indices[key]["seconds"]})
-    if not selected:
-        return None,"NO_PRIOR_SPORT_INDEX"
-    speeds=[100*bounds[0]/hrmax/selected[0]["index"]]
-    speeds.extend(100*bounds[i+1]/hrmax/b["index"] for i,b in enumerate(selected))
-    basis="ZONAL_WITH_GENERAL_FALLBACK" if any(b["index_source"]=="GENERAL" for b in selected) else "ZONAL_INDICES"
-    if not all(a<b for a,b in zip(speeds,speeds[1:])):
-        if not usable("GENERAL"):return None,"NONMONOTONE_INDEX_BOUNDARIES"
-        general=indices["GENERAL"]
-        selected=[{"zone":z,"index":general["index"],"index_source":"GENERAL",
-                   "count":general["count"],"seconds":general["seconds"]} for z in ZONES]
-        speeds=[100*b/hrmax/general["index"] for b in bounds]
-        basis="GENERAL_CONFLICT_FALLBACK"
-    return {"sport":sport,"bounds_kmh":speeds,"reference_bounds_bpm":list(bounds[:len(speeds)]),
-            "mapping_basis":basis,
-            "zones":selected,"hr_policy":policy(sport,bounds,hrmax),
-            "uses_general_index":any(b["index_source"]=="GENERAL" for b in selected)},None
+    """Compact repositories can establish an index-derived curve, just as the model view does."""
+    prior = preliminary_capacity.build(bounds, hrmax, indices)
+    profile = zone_profile.build(prior["curve"], bounds, hrmax, sport=sport)
+    if profile["status"] != "AVAILABLE":
+        return None, profile["reason"]
+    return profile, None
 
 
 def convert_speed(mapping, speed):
     if not finite_positive(speed) or not mapping["bounds_kmh"][0]<=speed<=mapping["bounds_kmh"][-1]:
         return None
-    speeds=mapping["bounds_kmh"];bounds=mapping["reference_bounds_bpm"]
+    speeds=mapping["bounds_kmh"]
     i=min(len(speeds)-2,bisect_right(speeds,speed)-1)
-    fraction=(speed-speeds[i])/(speeds[i+1]-speeds[i])
-    hr=bounds[i]+fraction*(bounds[i+1]-bounds[i])
+    try:
+        hr = zone_profile.hr_for_speed(mapping, speed)
+    except ValueError:
+        hr = None
     zone=ZONES[i]
     coefficient=speed_equivalence.relative_coefficient(speed,speeds[i],speeds[i+1],zone)
-    return {"zone":zone,"reference_hr_bpm":hr,"sport_hr_bpm":hr-reference_offset(mapping["sport"]),
+    return {"zone":zone,"reference_hr_bpm":hr,"sport_hr_bpm":hr-reference_offset(mapping["sport"]) if hr is not None else None,
             "coefficient":coefficient}
 
 
 def _integration_converter(mapping):
-    """Prepare the unchanged scalar conversion for the Q integration loop.
-
-    The public conversion above remains the reference including diagnostic HR.
-    Integration only needs a zone and coefficient. For finite scalar HR, Python
-    bounds give exactly the same clamp as NumPy clip without its per-sample
-    array dispatch. Interpolation, arithmetic order and sequential Q summation
-    are unchanged; nonfinite interpolation still uses the reference function.
-    """
+    """Prepare the zone and coefficient lookup used by the Q integration."""
     if mapping.get("parameters"):
         parameters = mapping["parameters"]
         def convert(speed):
@@ -118,16 +83,11 @@ def _integration_converter(mapping):
             return (estimate["zone"], estimate["coefficient"]) if estimate.get("status") == "AVAILABLE" else None
         return convert
     speeds = mapping["bounds_kmh"]
-    bounds = mapping["reference_bounds_bpm"]
     last = len(speeds)-2
-    prepared = [(ZONES[i], max(0., float(equivalence_slope(ZONES[i])))/100.,
-                 float(bounds[i]), float(bounds[i+1])) for i in range(len(speeds)-1)]
     def convert(speed):
         if not finite_positive(speed) or not speeds[0] <= speed <= speeds[-1]:
             return None
         i = min(last, bisect_right(speeds, speed)-1)
-        fraction = (speed-speeds[i])/(speeds[i+1]-speeds[i])
-        hr = bounds[i]+fraction*(bounds[i+1]-bounds[i])
         zone = ZONES[i]
         coefficient = speed_equivalence.relative_coefficient(speed, speeds[i], speeds[i+1], zone)
         return zone, coefficient
@@ -136,10 +96,10 @@ def _integration_converter(mapping):
 
 def speed_at_reference_hr(mapping, hr):
     if not mapping or not finite_positive(hr):return None
-    bounds=mapping["reference_bounds_bpm"];speeds=mapping["bounds_kmh"]
-    if not bounds[0]<=hr<=bounds[-1]:return None
-    i=min(len(bounds)-2,bisect_right(bounds,hr)-1)
-    return speeds[i]+(hr-bounds[i])/(bounds[i+1]-bounds[i])*(speeds[i+1]-speeds[i])
+    try:
+        return zone_profile.speed_for_hr(mapping, hr)
+    except ValueError:
+        return None
 
 
 def prior_indices(history, sport, day, settings):
@@ -150,13 +110,17 @@ def prior_indices(history, sport, day, settings):
               and a["index"].get("comparison_key")==key
               and a["index"].get("source_versions",{}).get("vflat")==speed_model_versions(sport)[0]
               and a["index"].get("hr_reference_offset_bpm",0)==reference_offset(sport)]
-    indices={}
+    from biathlon.speed_anchor_policy import select_current_indices
+    indices, dates = {}, {}
     for name in (*ZONES,"GENERAL"):
-        bands=[b for a in previous for b in [*a["index"]["zones"],a["index"]["general"]]
-               if b["name"]==name and b["valid"] and finite_positive(b.get("index"))]
+        observations = [(a["local_date"], b) for a in previous
+                        for b in [*a["index"]["zones"], a["index"]["general"]]
+                        if b["name"] == name and b["valid"] and finite_positive(b.get("index"))]
+        bands = [band for _, band in observations]
+        dates[name] = [date_str for date_str, _ in observations]
         indices[name]={"index":robust_mean([b["index"] for b in bands],[b["hr_seconds"] for b in bands]) if bands else None,
                        "count":len(bands),"seconds":sum(b["hr_seconds"] for b in bands)}
-    return indices
+    return select_current_indices(indices, dates, day)[0]
 
 
 def activity_samples(repository, alias, activities, *, metrics=None, include_raw=False):
@@ -210,7 +174,7 @@ def activity_samples(repository, alias, activities, *, metrics=None, include_raw
 def calibrated_mapping(history, sport, day, settings):
     indices = prior_indices(history, sport, day, settings)
     mapping, reason = zone_mapping(indices, settings.zone_bounds_bpm, settings.hrmax_bpm, sport)
-    if mapping is None and reason == "NO_PRIOR_SPORT_INDEX" and is_treadmill(sport):
+    if mapping is None and reason == "ABSOLUTE_SPEED_EVIDENCE_REQUIRED" and is_treadmill(sport):
         # Explicit cold-start estimate from this athlete's prior ordinary runs.
         # Both channels express flat-equivalent running speed. Never bootstrap
         # the current treadmill activity from its own HR or future observations.
@@ -542,10 +506,13 @@ def _compute_history(repository, alias, sport, settings, today, start, warmup,
         metrics["daily_statistics_ms"] = _elapsed_ms(statistics_started)
     current_indices=[]
     for s in available if sport is None else [sport]:
-        indices,mapping,reason=calibrated_mapping(admitted,s,today+timedelta(days=1),settings)
-        profile = ((contexts or {}).get(s) or {}).get("zone_profile") or {}
-        if profile.get("status") == "AVAILABLE":
-            mapping, reason = profile, profile.get("reason")
+        if causal_contexts is not None:
+            indices = prior_indices(admitted, s, today+timedelta(days=1), settings)
+            profile = ((contexts or {}).get(s) or {}).get("zone_profile") or {}
+            mapping = profile if profile.get("status") == "AVAILABLE" else None
+            reason = profile.get("reason") if mapping else "ABSOLUTE_SPEED_EVIDENCE_REQUIRED"
+        else:
+            indices, mapping, reason = calibrated_mapping(admitted, s, today+timedelta(days=1), settings)
         current_indices.append({"sport":s,"indices":indices,"mapping":mapping,"reason":reason,
                                 "reference_hr_bpm":settings.zone_bounds_bpm[2],
                                 "comparison_speed_kmh":speed_at_reference_hr(mapping,settings.zone_bounds_bpm[2]),
@@ -563,7 +530,7 @@ def _compute_history(repository, alias, sport, settings, today, start, warmup,
             "source_generation_id":calendar.get("generation_id"),"source_revision":calendar.get("revision"),
             "load_role":"INDEPENDENT_SPEED_VIEW_OF_SHARED_KERNEL","equivalence_version":speed_equivalence.VERSION,
             "component_load_version":COMPONENT_LOAD_VERSION,
-            "mapping_policy":"PRIOR_40_DAY_INDEX_WITH_14_DAY_MAXIMAL_TEST_RETROSPECTIVE_AND_TREADMILL_RUN_FALLBACK",
+            "mapping_policy":"SPORT_WORKING_CURVE_NORMATIVE_CS_WITH_DATED_EVIDENCE",
             "recorded_minutes":total_recorded,"classified_minutes":covered,
             "rest_minutes":rest,"accounted_minutes":accounted,
             "unaccounted_minutes":max(0.,total_recorded-accounted),
@@ -577,7 +544,7 @@ def _compute_history(repository, alias, sport, settings, today, start, warmup,
                       "e7_daily":float(statistics.loc[z,"E7_daily"]),"e40_daily":float(statistics.loc[z,"E40_daily"]),
                       "ratio_7_40":float(statistics.loc[z,"index_7_40"]) if count else None} for i,z in enumerate(ZONES)],
             "warnings":["SPEED_LOAD_IS_ESTIMATED","RATIOS_DESCRIBE_COVERED_SPEED_HISTORY_ONLY",
-                        "GENERAL_INDEX_USED_WHEN_ZONE_INDEX_MISSING","CYCLING_PARAMETERS_ARE_REFERENCE_ASSUMPTIONS"]
+                        "NORMATIVE_HRMAX_CS","CYCLING_PARAMETERS_ARE_REFERENCE_ASSUMPTIONS"]
                        + (["SPEED_RECOMPUTATION_REQUIRED"] if any(a["reason"] == "SPEED_RECOMPUTATION_REQUIRED" for a in records) else [])
                        + sorted({w for a in visible for w in a["warnings"]})
                        + (["TREADMILL_GRADE_ASSUMED_FLAT"] if any(a["assumes_flat_incline"] for a in visible) else [])

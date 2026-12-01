@@ -96,9 +96,9 @@ def test_zonal_predictor_accepts_same_profile_and_keeps_boundary_provenance():
     built = result()
     predictor = hr_speed.ZonalPredictor(built["curve"], BOUNDS, HRMAX, {}, profile=built["speed_zones"])
     assert predictor.profile == built["speed_zones"]
-    for hr in BOUNDS:
+    for hr in predictor.profile["mapping_hr_bpm"]:
         assert predictor.hr_for_speed(predictor.speed_for_hr(hr)) == pytest.approx(hr)
-    assert predictor.metadata(150)["hr_prediction_source"] == initial.SOURCE
+    assert predictor.metadata(150)["hr_prediction_source"] == zone_profile.MAPPING_SOURCE
 
 
 @pytest.mark.parametrize("anchor", ["TESTS", "INDEX"])

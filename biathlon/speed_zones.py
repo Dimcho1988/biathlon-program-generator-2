@@ -46,14 +46,6 @@ def build(curve, predictor, tests, cs=None):
     if getattr(predictor, "profile", None):
         from copy import deepcopy
         result = deepcopy(predictor.profile)
-        # A measured V10 is a boundary observation, never a GPS peak or a
-        # calibration point fabricated from the inferred HR relationship.
-        v10 = v10_anchor(curve, tests)
-        if (v10.get("evidence") == "MEASURED" or (result.get("v10") or {}).get("status") != "AVAILABLE") and v10.get("status") == "AVAILABLE" and v10["speed_kmh"] > result["zones"][-1]["low_kmh"]:
-            result["v10"] = v10
-            result["zones"][-1]["high_kmh"] = v10["speed_kmh"]
-            result["bounds_kmh"][-1] = v10["speed_kmh"]
-        result["cs_kmh"] = (cs or {}).get("speed_kmh")
         return result
     result = {"version": VERSION, "status": "UNAVAILABLE", "zones": [],
               "basis": "INDIVIDUAL_CURVE_AND_ZONE_TIME_REFERENCES",

@@ -228,12 +228,12 @@ def test_one_short_test_cannot_authorize_long_duration_or_sport_transfer():
     assert engine.capacity_for(method, settings, speed, engine._capacity_context(speed, settings), TODAY, False) is None
 
 
-def test_outside_observed_support_and_stale_index_never_switch_to_expert_tmax():
+def test_observed_support_is_independent_of_stale_index_on_test_only_curve():
     settings = Repository().settings
     speed = supported_speed(settings)
     speed["index_window"]["last_activity_date"] = (TODAY-timedelta(days=15)).isoformat()
     method = next(m for m in METHODS if m["zone"] == "Z3")
-    assert engine.capacity_for(method, settings, speed, engine._capacity_context(speed, settings), TODAY) is None
+    assert engine.capacity_for(method, settings, speed, engine._capacity_context(speed, settings), TODAY)["capacity_source"] == "SPEED_DURATION"
     speed["index_window"]["last_activity_date"] = TODAY.isoformat()
     speed["tests"][1]["payload"].update(duration_s=1200., speed_kmh=20.)
     curve = speed_duration.calibrated([entry["payload"] for entry in speed["tests"]])
@@ -242,9 +242,9 @@ def test_outside_observed_support_and_stale_index_never_switch_to_expert_tmax():
     context = engine._capacity_context(speed, settings)
     assert engine.capacity_for(method, settings, speed, context, TODAY) is None
     capacity = engine.capacity_for(method, settings, speed, context, TODAY, use_model_prior=True)
-    assert capacity["capacity_source"] == "SPEED_DURATION_PRIOR"
+    assert capacity["capacity_source"] == "TEST_CURVE_INITIAL_HR_ESTIMATE"
     assert capacity["capacity_minutes"] == pytest.approx(context[0].duration(capacity["target_hr_bpm"])/60, abs=.002)
-    assert capacity["capacity_minutes"] > max(hr_speed.TMAX_RANGES_S["Z3"])/60
+    assert capacity["capacity_minutes"] > max(t["duration_s"] for t in context[1])/60
 
 
 def test_existing_today_is_not_added_twice_and_counts_in_weekly_budget():

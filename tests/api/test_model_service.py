@@ -263,7 +263,7 @@ def test_shared_zone_volume_keeps_tests_and_hr_mapping_sport_specific(monkeypatc
         if sport=="Run" and history_days==40:
             assert model["index_summary"]["Z2"]["index"] is None
             assert model["index_freshness"]["bands"]["Z2"]["status"]=="STALE"
-            assert model["speed_zones"]["zones"][1]["source"]=="INITIAL_V50_V6_ESTIMATE"
+            assert model["speed_zones"]["zones"][1]["source"]=="NORMATIVE_HRMAX_CS"
         else:
             assert model["index_summary"]["Z2"]["index"]==pytest.approx(100*135/190/speed)
         assert model["sport_hr_policy"]["sport_zone_bounds_bpm"]==[b-(7 if sport=="Ride" else 0) for b in (100,125,145,160,175,190)]

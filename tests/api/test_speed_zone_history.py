@@ -26,6 +26,9 @@ def inputs():
     calendar = [{**recorded, "local_date":day, "latest_shadow_run_key":KEY, "elapsed_time_s":120}]
     speeds = {"Run":{"sport":"Run", "index_window":{"last_activity_date":day,"days":40},
         "index_summary":{z:{"index":5.,"count":2,"seconds":900} for z in history.ZONES}}}
+    from biathlon import zone_profile, initial_speed_profile
+    profile = zone_profile.build(initial_speed_profile.Curve(18.), SETTINGS.zone_bounds_bpm, 200)
+    speeds["Run"]["speed_zones"] = profile
     shadow = {"configuration_fingerprint":history.activity_shadow_configuration_fingerprint(SETTINGS.zone_bounds_bpm,200,sport="Run"),
         "trainability_index":{"comparison_key":history.activity_shadow_configuration_fingerprint(SETTINGS.zone_bounds_bpm,200,sport="Run")},
         "vflat_model_version":history.speed_model_versions("Run")[0],"vflat_config_version":history.speed_model_versions("Run")[1],
@@ -51,9 +54,9 @@ def test_only_missing_hr_spans_use_measured_speed_and_paired_index_q():
     assert repo.calls == [("athlete",(KEY,))]
     assert estimate["covered_missing_minutes"] == pytest.approx(59/60)
     z3 = next(row for row in estimate["zones"] if row["zone"]=="Z3")
-    # 15 km/h maps to estimated 150 bpm, hence shared speed-style Q=15/16 per Z3 minute.
+    upper = speeds["Run"]["speed_zones"]["bounds_kmh"][3]
     assert z3["raw_time_min"] == pytest.approx(59/60)
-    assert z3["equivalent_time_min"] == pytest.approx(59/60*15/16)
+    assert z3["equivalent_time_min"] == pytest.approx(59/60*15/upper)
     assert sum(row["raw_time_min"] for row in estimate["zones"] if row["zone"]!="Z3") == 0
     assert estimate["provenance"]["load"] == "ESTIMATED_NOT_MEASURED_HR"
     assert estimate["paired_lag_seconds"] == 20
@@ -82,10 +85,8 @@ def test_planning_read_phase_preserves_pinned_speed_estimates_without_retaining_
 
 
 @pytest.mark.parametrize("change,reason", [
-    (lambda v:v["Run"]["index_summary"].pop("Z5"),"INCOMPLETE_PAIRED_ZONE_BOUNDARIES"),
-    (lambda v:v["Run"]["index_summary"]["Z2"].update(source="EXPERT_MIDPOINT"),"INCOMPLETE_PAIRED_ZONE_BOUNDARIES"),
-    (lambda v:v["Run"]["index_summary"]["Z2"].update(index=50),"NONMONOTONE_PAIRED_ZONE_BOUNDARIES"),
-    (lambda v:v["Run"]["index_window"].update(last_activity_date="2026-08-01"),"NO_RECENT_PAIRED_INDEX"),
+    (lambda v:v["Run"].pop("speed_zones"),"ABSOLUTE_SPEED_EVIDENCE_REQUIRED"),
+    (lambda v:v["Run"]["speed_zones"].update(version="retired"),"ABSOLUTE_SPEED_EVIDENCE_REQUIRED"),
     (lambda v:v["Run"].update(sport="Ride"),"NO_SPORT_SPECIFIC_INDEX")])
 def test_unsupported_map_checks_rest_only_and_leaves_active_time_for_expert_fallback(change,reason):
     source,calendar,speeds,shadow=inputs();change(speeds);repo=Repository(shadow)
@@ -100,7 +101,7 @@ def test_unsupported_map_checks_rest_only_and_leaves_active_time_for_expert_fall
     (lambda s:s.pop("speed_test_series"),"INDEPENDENT_SPEED_SERIES_REQUIRED"),
     (lambda s:s.update(timeseries=[]),"PARTIAL_HR_MASK_UNAVAILABLE"),
     (lambda s:[r.update(hr_raw_bpm=500) for r in s["timeseries"] if r["hr_raw_bpm"] is None],"NO_SUPPORTED_MISSING_HR_SPEED_INTERVALS"),
-    (lambda s:[r.update(vflat_b65_kmh=30) for r in s["speed_test_series"]],"NO_SUPPORTED_MISSING_HR_SPEED_INTERVALS")])
+    (lambda s:[r.update(vflat_b65_kmh=100) for r in s["speed_test_series"]],"NO_SUPPORTED_MISSING_HR_SPEED_INTERVALS")])
 def test_incompatible_or_missing_signals_never_become_observed_load(change,reason):
     source,calendar,speeds,shadow=inputs();change(shadow)
     result,info=history.prepare_history(Repository(shadow),"athlete",source,calendar,speeds,SETTINGS,TODAY)
@@ -174,11 +175,9 @@ def test_independent_speed_exposure_counts_hr_present_and_missing_without_adding
 def test_individual_curve_boundaries_allow_missing_hr_estimation_without_z5_index():
     source,calendar,speeds,shadow = inputs()
     speeds["Run"]["index_summary"] = {}
-    speeds["Run"]["speed_zones"] = {"status":"AVAILABLE","supported_low_kmh":10,
-        "supported_z5_high_kmh":None,"zones":[{"zone":f"Z{i+1}","high_kmh":v} for i,v in enumerate((12,14,16,18,None))]}
     estimates,info = history.prepare_history(Repository(shadow),"athlete",source,calendar,speeds,SETTINGS,TODAY)
     assert estimates["run"]["covered_missing_minutes"] == pytest.approx(59/60)
-    assert estimates["run"]["provenance"]["hr"] == "INDIVIDUAL_ZONE_ESTIMATE"
+    assert estimates["run"]["provenance"]["hr"] == "NORMATIVE_HRMAX_CS"
     assert info["estimated_activity_count"] == 1
 
 

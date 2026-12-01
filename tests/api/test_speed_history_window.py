@@ -159,7 +159,7 @@ def test_frozen_test_with_different_vflat_settings_cannot_use_current_index(chan
     assert result["status"] == "CALIBRATED" and result["active_test_count"] == 1
     assert result["index_summary"]["Z3"]["index"] is None
     assert result["index_admission"]["incompatible"] == 1
-    assert result["prediction"]["hr_prediction_source"] == "INITIAL_V50_V6_ESTIMATE"
+    assert result["prediction"]["hr_prediction_source"] == "NORMATIVE_HRMAX_CS"
     assert "INCOMPARABLE_INDEX_CONFIGURATION" in result["warnings"]
 
 
@@ -174,8 +174,8 @@ def test_manual_flat_test_uses_current_index_and_both_directions_share_the_same_
         band["valid"] = band["name"] == "Z3"
     result = service.speed_view(repo, "ath-test", "Run", hr_bpm=160)
     prediction = result["prediction"]
-    assert prediction["hr_prediction_source"] == "INDEX"
-    assert prediction["duration_s"] == pytest.approx(3300)
+    assert prediction["hr_prediction_source"] == "NORMATIVE_HRMAX_CS"
+    assert prediction["speed_kmh"] == pytest.approx(result["speed_zones"]["bounds_kmh"][3])
     inverse = service.speed_view(repo, "ath-test", "Run", speed_kmh=prediction["speed_kmh"])
     assert inverse["prediction"]["estimated_hr_bpm"] == pytest.approx(160)
     assert "INCOMPARABLE_INDEX_CONFIGURATION" not in result["warnings"]
@@ -189,7 +189,7 @@ def test_no_recent_index_uses_explicit_expert_fallback_without_reaching_further_
     assert result["index_window"]["last_activity_date"] is None
     assert result["index_admission"]["used"] == 0
     assert all(x["index"] is None and x["count"] == 0 for x in result["index_summary"].values())
-    assert result["prediction"]["hr_prediction_source"] == "INITIAL_V50_V6_ESTIMATE"
+    assert result["prediction"]["hr_prediction_source"] == "NORMATIVE_HRMAX_CS"
 
 
 def test_window_uses_athlete_local_day_in_both_prediction_directions(monkeypatch):

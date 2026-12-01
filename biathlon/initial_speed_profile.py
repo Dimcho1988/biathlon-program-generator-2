@@ -14,7 +14,7 @@ from . import initial_threshold, speed_duration, zone_profile
 
 
 VERSION = initial_threshold.VERSION
-ZONE_POLICY_VERSION = "initial-heuristic-v50-reference-scale-v1"
+ZONE_POLICY_VERSION = "initial-heuristic-v50-reference-scale-v2-cs"
 CALIBRATION_MODE = "HEURISTIC_REFERENCE_SCALE"
 SOURCE = "INITIAL_HEURISTIC_V50_REFERENCE_SCALE"
 SPEED_ROLE = "RAW_MOVING_SPEED"
@@ -96,12 +96,12 @@ def build(estimate, bounds, hrmax, *, sport="Run", reliable_anchor=None):
     conditional = {"duration_s": V50_DURATION_S, "speed_kmh": curve.v50_kmh,
                    "role": "CONDITIONAL_THRESHOLD_AS_V50", "is_measured": False}
     profile.update(zone_policy_version=ZONE_POLICY_VERSION, model_version=VERSION, source=SOURCE,
-                   basis=SOURCE, speed_role=SPEED_ROLE, is_estimated=True, calibration_eligible=False,
+                   speed_role=SPEED_ROLE, is_estimated=True, calibration_eligible=False,
                    conditional_v50=conditional, normative_version=speed_duration.NORMATIVE_VERSION,
                    accepted_test_count=0,
                    note="Начална моделна оценка: прагът е приет условно за V50; V6, V10 и зоните следват референтната крива.")
     for row in profile["zones"]:
-        row.update(source=SOURCE, boundary_source=SOURCE, speed_role=SPEED_ROLE,
+        row.update(speed_role=SPEED_ROLE,
                    is_estimated=True, calibration_eligible=False)
     profile["v10"].update(source=SOURCE, evidence="ESTIMATED", is_estimated=True,
                           calibration_eligible=False, speed_role=SPEED_ROLE,

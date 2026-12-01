@@ -164,10 +164,13 @@ def test_pace_reference_uses_both_ends_without_changing_component_or_dose():
     bounds = [92, 144, 164, 180, 192, 205]
     v["sport_hr_policy"]["sport_zone_bounds_bpm"] = bounds
     original = method_hr.resolve(record(), {"sport": "Run"}, v)
-    v["dosing_model"] = {"speed_zones": {"status": "AVAILABLE", "sport": "Run",
-        "reference_bounds_bpm": bounds, "bounds_kmh": [4., 10., 12., 14., 15., 25.]}}
+    from biathlon import zone_profile, speed_duration
+    curve = speed_duration.Curve(speed_duration.REFERENCE_TIMES, speed_duration.REFERENCE_SPEEDS)
+    p = zone_profile.build(curve, bounds, 205)
+    v["dosing_model"] = {"speed_zones": p}
     result = method_hr.resolve(record(), {"sport": "Run"}, v)
-    assert result["indicative_speed_range_kmh"] == pytest.approx([14 + 4.5/12, 15 + 2.75*10/13])
+    assert result["indicative_speed_range_kmh"] == pytest.approx(
+        [zone_profile.speed_for_hr(p, h) for h in result["hr_reference_range_bpm"]])
     for field in ["zone", "target_speed_kmh", "target_hr_bpm", "hr_reference_range_bpm",
                   "standard_work_seconds", "recovery_seconds"]:
         assert result[field] == original[field]

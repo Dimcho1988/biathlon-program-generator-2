@@ -8,19 +8,18 @@ from bisect import bisect_right
 from datetime import date, timedelta
 import math
 
-from biathlon.equivalence import EQUIVALENCE_VERSION, equivalence_slope
-from biathlon.physiology import linear_equivalence_coefficient
+from biathlon.equivalence import EQUIVALENCE_VERSION
 from vflat_b65.sports import speed_model_versions, is_running
-from biathlon import raw_speed, speed_zones
+from biathlon import raw_speed, speed_zones, zone_profile
 from biathlon.speed_equivalence import relative_coefficient, VERSION as COMMON_EQUIVALENCE_VERSION
 from .activity_shadow_pipeline import activity_shadow_configuration_fingerprint
 from .oauth_store import PersistentStoreFailure
 from .speed_segments import sample_intervals
-from .trainability import LAG_SECONDS, MAX_GAP_SECONDS, MIN_SECONDS_BY_BAND
+from .trainability import LAG_SECONDS, MAX_GAP_SECONDS
 
-VERSION = "speed-zone-planning-history-v5-raw-speed-coordinate"
+VERSION = "speed-zone-planning-history-v6-normative-cs"
 ZONES = tuple(f"Z{i}" for i in range(1, 6))
-PROVENANCE = {"speed": "MEASURED_VFLAT", "hr": "PAIRED_INDEX_ESTIMATE",
+PROVENANCE = {"speed": "MEASURED_VFLAT", "hr": zone_profile.MAPPING_SOURCE,
               "load": "ESTIMATED_NOT_MEASURED_HR"}
 
 
@@ -48,7 +47,7 @@ def _mapping(view, settings, today, sport):
     speed_role = profile.get("speed_role", view.get("speed_role", "FLAT_EQUIVALENT"))
     if speed_role == raw_speed.ROLE and view.get("sport") != sport:
         return None, "NO_SPORT_SPECIFIC_RAW_SPEED_MODEL"
-    if profile.get("status") == "AVAILABLE":
+    if profile.get("status") == "AVAILABLE" and profile.get("version") == zone_profile.VERSION:
         upper = [z["high_kmh"] for z in profile["zones"][:4]]
         low = profile.get("supported_low_kmh")
         z5 = profile.get("supported_z5_high_kmh")
@@ -61,32 +60,9 @@ def _mapping(view, settings, today, sport):
             return {"sport":sport,"bounds_bpm":effective_bounds,"bounds_kmh":speeds,
                 "speed_role":speed_role,"initial_heuristic":bool(view.get("initial_heuristic") or profile.get("initial_heuristic")),
                 "last_activity_date":(view.get("index_window") or {}).get("last_activity_date"),
-                "vflat_versions":speed_model_versions(sport),"boundary_basis":"INDIVIDUAL_SPEED_ZONES",
+                "vflat_versions":speed_model_versions(sport),"boundary_basis":zone_profile.MAPPING_SOURCE,
                 "comparison_key":activity_shadow_configuration_fingerprint(bounds,settings.hrmax_bpm,sport=sport)},None
-    window = view.get("index_window") or {}
-    try:
-        age = (today-date.fromisoformat(window.get("last_activity_date", ""))).days
-    except (ValueError, TypeError):
-        return None, "NO_RECENT_PAIRED_INDEX"
-    if not 0 <= age < 40 or window.get("days") != 40:
-        return None, "NO_RECENT_PAIRED_INDEX"
-    indices = []
-    for zone in ZONES:
-        band = (view.get("index_summary") or {}).get(zone) or {}
-        value, count, seconds = (_number(band.get(k)) for k in ("index", "count", "seconds"))
-        if (value is None or value <= 0 or count is None or count < 1 or seconds is None
-                or seconds < MIN_SECONDS_BY_BAND[zone] or band.get("valid") is False
-                or band.get("is_estimated") or band.get("generated")
-                or band.get("source") not in (None, "PAIRED_RAW_HR_VFLAT", "PAIRED_HR_VFLAT")):
-            return None, "INCOMPLETE_PAIRED_ZONE_BOUNDARIES"
-        indices.append(value)
-    speeds = (100*bounds[0]/hrmax/indices[0],) + tuple(100*bounds[i+1]/hrmax/v for i, v in enumerate(indices))
-    if not all(a < b for a, b in zip(speeds, speeds[1:])):
-        return None, "NONMONOTONE_PAIRED_ZONE_BOUNDARIES"
-    return {"sport":sport,"bounds_bpm": bounds, "bounds_kmh": speeds,
-            "last_activity_date": window["last_activity_date"],
-            "vflat_versions": speed_model_versions(sport),
-            "comparison_key": activity_shadow_configuration_fingerprint(bounds, settings.hrmax_bpm, sport=sport)}, None
+    return None, profile.get("reason") or "ABSOLUTE_SPEED_EVIDENCE_REQUIRED"
 
 
 def _missing_spans(shadow, coverage, elapsed):
@@ -125,7 +101,7 @@ def _estimate(shadow, mapping, *, missing_minutes, coverage, elapsed):
     if reason:
         return None, reason
     totals = {z: {"zone": z, "raw_time_min": 0., "equivalent_time_min": 0.} for z in ZONES}
-    bounds, speeds = mapping.get("bounds_bpm", ()), mapping.get("bounds_kmh", ())
+    speeds = mapping.get("bounds_kmh", ())
     rest = 0.
     # Entirely absent HR needs no temporal alignment to observed HR. Retain
     # the whole supported speed duration; partial masks retain paired TI lag.
@@ -152,8 +128,6 @@ def _estimate(shadow, mapping, *, missing_minutes, coverage, elapsed):
             rest += overlap/60.
             continue
         index = min(len(speeds)-2, max(0, bisect_right(speeds, speed)-1))
-        fraction = (speed-speeds[index])/(speeds[index+1]-speeds[index])
-        estimated_hr = bounds[index]+fraction*(bounds[index+1]-bounds[index])
         zone = ZONES[index]
         coefficient = relative_coefficient(speed, speeds[index], speeds[index+1], zone)
         totals[zone]["raw_time_min"] += overlap/60.
@@ -165,7 +139,7 @@ def _estimate(shadow, mapping, *, missing_minutes, coverage, elapsed):
     # or arbitrarily truncate measured speed to manufacture coverage.
     if covered > missing_minutes+1e-8:
         return None, "MISSING_HR_TIME_MASK_MISMATCH"
-    provenance = {**PROVENANCE,"hr":"INDIVIDUAL_ZONE_ESTIMATE"} if mapping.get("boundary_basis") else dict(PROVENANCE)
+    provenance = dict(PROVENANCE)
     if raw_coordinate:
         provenance.update(speed="RAW_MOVING_SPEED", hr="INITIAL_HEURISTIC_ESTIMATE",
                           initial_heuristic=True, calibration_source="INITIAL_HEURISTIC")
@@ -176,7 +150,7 @@ def _estimate(shadow, mapping, *, missing_minutes, coverage, elapsed):
             "speed_role":mapping.get("speed_role", "FLAT_EQUIVALENT"),
             "initial_heuristic":mapping.get("initial_heuristic", False), "calibration_eligible":False,
             "equivalence_version": COMMON_EQUIVALENCE_VERSION, "paired_lag_seconds": lag,
-            "boundary_basis": mapping.get("boundary_basis","PAIRED_INDEX_ONLY"), "boundary_speeds_kmh": list(speeds)}, None
+            "boundary_basis": mapping.get("boundary_basis", zone_profile.MAPPING_SOURCE), "boundary_speeds_kmh": list(speeds)}, None
 
 
 def prepare_history(repository, alias, source, calendar, speed_by_sport, settings, today):

@@ -36,7 +36,7 @@ def streams(hr=160., speed=16., seconds=60):
 def test_initial_profiles_have_relative_floor_and_ordered_shared_edges(sport):
     p = profile(sport)
     assert p["status"] == "AVAILABLE"
-    assert p["bounds_kmh"][0] == 4.
+    assert p["bounds_kmh"][0] == pytest.approx(p["cs_kmh"] * zone_profile.CS_FRACTIONS[0])
     assert p["bounds_kmh"][-1] == pytest.approx(TestCurve().speed(10)*3.6)
     assert all(a < b for a,b in zip(p["bounds_kmh"], p["bounds_kmh"][1:]))
     assert p["calibration_eligible"] is False
@@ -44,14 +44,15 @@ def test_initial_profiles_have_relative_floor_and_ordered_shared_edges(sport):
     assert all(r["status"] == "AVAILABLE" for r in parameters["zones"])
 
 
-def test_measured_ti_edges_survive_unusual_continuous_capacity():
+def test_index_cannot_rescale_normative_edges_after_curve_selection():
     speeds = [8., 10., 12., 14.]
     indices = {z: {"index": 100*BOUNDS[i+1]/200/v, "count": 2, "seconds": 900.}
                for i,(z,v) in enumerate(zip(zone_profile.ZONES, speeds))}
     predictor = ZonalPredictor(TestCurve(), BOUNDS, 200, indices)
-    assert [a["speed_kmh"] for a in predictor.anchors] == pytest.approx(speeds)
-    assert predictor.anchors[0]["duration_s"] > 18000
-    assert all(a["source"] == "INDEX" for a in predictor.anchors)
+    assert [a["speed_kmh"] for a in predictor.anchors] == pytest.approx(profile()["bounds_kmh"][1:5])
+    for anchor in predictor.anchors:
+        assert anchor["duration_s"] == pytest.approx(TestCurve().inverse(anchor["speed_kmh"] / 3.6))
+        assert anchor["source"] == zone_profile.MAPPING_SOURCE
 
 
 def test_cycling_reference_offset_is_applied_exactly_once():
@@ -68,7 +69,7 @@ def test_missing_or_generated_index_cannot_replace_the_initial_profile():
                 {"index":5.,"count":3,"seconds":900.,"generated":True}):
         result=zone_profile.build(TestCurve(),BOUNDS,200,{"GENERAL":row})
         assert result["bounds_kmh"] == profile()["bounds_kmh"]
-        assert result["zones"][0]["source"] == "INITIAL_V50_V6_ESTIMATE"
+        assert result["zones"][0]["source"] == zone_profile.MAPPING_SOURCE
 
 
 def test_hr_coordinate_respects_the_explicit_control_coefficients_once():
@@ -76,8 +77,8 @@ def test_hr_coordinate_respects_the_explicit_control_coefficients_once():
     parameters=speed_equivalence.prepare(p,settings={"version":"c1-control","origin":"EXPERT_DEFINED",
         "coefficients":dict.fromkeys(speed_equivalence.ZONES,1.)})
     for i in (3,4):
-        v=sum(p["bounds_kmh"][i:i+2])/2
         h=sum(BOUNDS[i:i+2])/2
+        v=zone_profile.interpolate(h, parameters["accounting_hr_bpm"], parameters["accounting_speed_kmh"])
         assert speed_equivalence.evaluate_hr(parameters,h,bounds=BOUNDS)["coefficient"] == pytest.approx(
             speed_equivalence.evaluate(parameters,v)["coefficient"])
 
@@ -89,8 +90,8 @@ def test_hr_and_speed_use_the_same_q_for_corresponding_positions(sport):
     offset = 7 if sport == "Ride" else 0
     for i in range(5):
         for u in [.001, .25, .5, .999]:
-            v = p["bounds_kmh"][i]+u*(p["bounds_kmh"][i+1]-p["bounds_kmh"][i])
             h = BOUNDS[i]+u*(BOUNDS[i+1]-BOUNDS[i])-offset
+            v = zone_profile.interpolate(h + offset, parameters["accounting_hr_bpm"], parameters["accounting_speed_kmh"])
             by_speed = speed_equivalence.evaluate(parameters, v)
             by_hr = speed_equivalence.evaluate_hr(parameters, h, bounds=BOUNDS, offset_bpm=offset)
             assert by_speed["zone"] == by_hr["zone"]

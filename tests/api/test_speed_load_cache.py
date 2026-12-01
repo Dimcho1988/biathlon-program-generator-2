@@ -47,7 +47,7 @@ def test_repeated_speed_reports_reuse_work_and_invalidate_current_sources(monkey
     assert len(computed) > computed_count; computed_count = len(computed)
     assert len(calls) == count
     # Summary correction under the same generation also invalidates reuse.
-    repo.summaries["first"]["trainability_index"]["general"]["index"] *= 1.01
+    repo.summaries["first"]["trainability_index"]["zones"][2]["index"] *= 1.01
     model.history_view(repo, "authorized-athlete", today=TODAY)
     assert len(calls) > count; count = len(calls)
     changed = deepcopy(SETTINGS); changed.hrmax_bpm = 201
@@ -81,12 +81,11 @@ def test_changed_capacity_invalidates_effective_report_but_reuses_direct_activit
                                  "fingerprint": str(capacities)}})
     before = model.history_view(repo, "authorized-athlete", today=TODAY)
     count = len(reads)
-    capacities["Z3"] = 10.
+    capacities["Z4"] = 10.
     after = model.history_view(repo, "authorized-athlete", today=TODAY)
     assert len(reads) == count
-    assert after["zones"][2]["equivalent_minutes"] == before["zones"][2]["equivalent_minutes"]
-    assert before["zones"][1]["effective_load"] == pytest.approx(16.875)
-    assert after["zones"][1]["effective_load"] == pytest.approx(18.75)
+    assert after["zones"][3]["equivalent_minutes"] == before["zones"][3]["equivalent_minutes"]
+    assert after["zones"][2]["effective_load"] > before["zones"][2]["effective_load"]
 
 
 def test_saved_test_reclassifies_prior_fourteen_days_even_with_unchanged_current_capacity(monkeypatch):
@@ -144,7 +143,7 @@ def test_activity_cache_reuses_only_unchanged_causal_inputs_and_recomputes_downs
     reads.clear()
     # Corrected old TI changes later mappings, not its own mapping. Admission
     # and daily E are recomputed for the whole causal suffix on every miss.
-    repo.summaries["run-3"]["trainability_index"]["general"]["index"] *= 1.05
+    repo.summaries["run-3"]["trainability_index"]["zones"][2]["index"] *= 1.05
     corrected = model.history_view(repo, "authorized-athlete", today=TODAY)
     assert set(reads) == {"run-2", "run-1", "new"}
     assert corrected == model.history_view(uncached, "authorized-athlete", today=TODAY)

@@ -43,14 +43,14 @@ def test_ski_balanced_descent_enters_q_but_never_speed_tests_and_roundtrips_stor
     shadow = payload([sample(raw=16.,vflat=17.) for _ in range(180)] + [sample(raw=16.,grade=-5.) for _ in range(60)])
     restored = decode_shadow_payload(encode_shadow_payload(shadow))
     assert restored == shadow
-    mapping, _ = speed_load.zone_mapping({"GENERAL":{"index":5.,"count":1,"seconds":600}}, SETTINGS.zone_bounds_bpm,200,"NordicSki")
+    mapping, _ = speed_load.zone_mapping({"Z3":{"index":5.,"count":1,"seconds":600}}, SETTINGS.zone_bounds_bpm,200,"NordicSki")
     record = speed_load._activity_record({"activity_ref":"ski","sport":"NordicSki","local_date":TODAY.isoformat(),"duration_min":5},
         {"activity_ref":"ski","shadow_payload":restored},mapping,None)
     assert record["classified_minutes"] == pytest.approx(4.)
     assert record["estimated_descent_minutes"] == 1.
     assert record["unaccounted_minutes"] == pytest.approx(1.)  # Declared but unrecorded time is not rest.
-    assert record["zones"][1]["minutes"] == pytest.approx(1.)  # Residual 13 km/h -> Z2.
-    assert record["zones"][1]["equivalent_minutes"] == pytest.approx(13/14)
+    assert record["zones"][2]["minutes"] == pytest.approx(1.)  # Residual 13 km/h -> Z3.
+    assert record["zones"][2]["equivalent_minutes"] == pytest.approx(13/mapping["bounds_kmh"][3])
     test = speed_segments.measure(speed_segments.sample_intervals(restored),0,240)
     assert test["excluded_seconds"]["downhill"] == 60
     assert test["measured_duration_s"] == 180
@@ -82,7 +82,7 @@ def test_running_downhill_flows_to_q_e_and_7_40_without_mutating_hr_observations
     assert view["rest_minutes"] == pytest.approx(1.)
     assert view["accounted_percent"] == pytest.approx(100.)
     assert view["status"] == "AVAILABLE"
-    assert view["zones"][2]["equivalent_minutes"] == pytest.approx(8.4375)
+    assert view["zones"][3]["equivalent_minutes"] == pytest.approx(9*.8140986084)
     assert view["zones"][2]["effective_load"] > 0
     assert view["zones"][2]["ratio_7_40"] is not None
     assert repo.__dict__ == original

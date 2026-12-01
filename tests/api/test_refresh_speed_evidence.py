@@ -27,9 +27,11 @@ def test_new_config_indices_lower_boundaries_without_changing_manual_test(manual
     evidence = RefreshSpeedEvidence(inputs, NOW.date()-timedelta(days=2), NOW.date())
     evidence.record(inputs['calendar']['activities'][0], fresh)
     view = model_service.speed_view(repo, 'ath-test', 'NordicSki', _inputs=evidence.at(NOW.date()))
-    assert all(z['boundary_source']=='PAIRED_INDEX' for z in view['speed_zones']['zones'][:4])
+    assert all(z['boundary_source']=='NORMATIVE_HRMAX_CS' for z in view['speed_zones']['zones'][:4])
+    scale = view['speed_zones']['cs_kmh']/old['speed_zones']['cs_kmh']
+    assert 1.1/1.2-1e-9 <= scale < 1.
     assert view['speed_zones']['bounds_kmh'][1:5] == pytest.approx(
-        [v*1.1/1.2 for v in old['speed_zones']['bounds_kmh'][1:5]])
+        [v*scale for v in old['speed_zones']['bounds_kmh'][1:5]])
     if manual_test:
         assert view['dosing_model']['weights']=={'index':.3,'tests':.7}
         point = next(p for p in view['points'] if p['duration_s']==600.)
@@ -164,7 +166,7 @@ def test_refresh_uses_new_prior_day_ti_and_exports_all_completed_observations(mo
                                   (date(2026,8,14),date(2026,8,15),date(2026,8,15))]
     assert client.reads==2
     current=repo.latest('pilot')['load_history']['component_load_model']['contexts_by_sport']['Run']
-    assert current['zone_profile']['zones'][2]['boundary_source']=='PAIRED_INDEX'
+    assert current['zone_profile']['zones'][2]['boundary_source']=='NORMATIVE_HRMAX_CS'
     assert current['source_revision'] is None
     assert frozen['history']==[] and frozen['calendar']['activities']==[]
     def unexpected_recomputation(**kwargs):

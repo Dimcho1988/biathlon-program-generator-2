@@ -137,12 +137,8 @@ def test_mixed_reservation_and_prescription_share_curve_policy_and_single_recove
     repo = Repository()
     speed = supported_speed(repo.settings)
     curve = speed_duration.calibrated([entry["payload"] for entry in speed["tests"]])
-    # Put the measured Z3 index at the lower expert duration bound. The
-    # composite method's existing 12-minute ceiling then admits a whole dose.
-    tmax_seconds = hr_speed.TMAX_RANGES_S["Z3"][0]
-    speed["index_summary"]["Z3"]["index"] = (
-        100 * repo.settings.zone_bounds_bpm[3] / repo.settings.hrmax_bpm
-        / (curve.speed(tmax_seconds) * 3.6))
+    predictor = engine._capacity_context(speed, repo.settings)[0]
+    tmax_seconds = round(predictor.duration(repo.settings.zone_bounds_bpm[3]) / 60, 3) * 60
     speed.update(sport="Run", source_generation_id="generation-one", source_revision=1)
     speed["hr_model"] = engine._capacity_context(speed, repo.settings)[0].summary()
     body = configured(age_years=30, training_experience_years=5,

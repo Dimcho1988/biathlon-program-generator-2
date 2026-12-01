@@ -341,7 +341,7 @@ def speed_view(repository,alias,sport=None,*,duration_s=None,distance_m=None,spe
     boundary_tests=[t for t in selected if _boundary_only_test(t)]
     tests=[t for t in selected if _curve_test(t)]
     imported=[t for t in tests if t.get("source")!="MANUAL"]
-    warnings=["EXPERT_REFERENCE_NOT_POPULATION_VALIDATED", "HEART_RATE_ESTIMATE_FROM_PAIRED_INDEX"]
+    warnings=["EXPERT_REFERENCE_NOT_POPULATION_VALIDATED", "HEART_RATE_ESTIMATE_FROM_NORMATIVE_CS"]
     if stale_ski_tests: warnings.append("INCOMPARABLE_MODEL_VERSIONS")
     incompatible_tests=len({(t.get("vflat_version"),t.get("vflat_config_version")) for t in imported})>1
     if is_cycling(sport) and any((t.get("vflat_version"),t.get("vflat_config_version"))!=(vflat_version,vflat_config) for t in imported):
@@ -449,9 +449,7 @@ def speed_view(repository,alias,sport=None,*,duration_s=None,distance_m=None,spe
                       "points": [], "speed_zones": None, "hr_model": None}
     zone_profile = speed_zones.build(tuned, predictor, tests+boundary_tests)
     reliable_anchor = "TESTS" if tests and tuned is not None and not model_error else None
-    if reliable_anchor is None and zone_profile.get("status") == "AVAILABLE" and any(
-            row.get("source") in {"PAIRED_INDEX", "GENERAL_PAIRED_INDEX", "GENERAL_CONFLICT_FALLBACK"}
-            for row in zone_profile.get("zones", [])):
+    if reliable_anchor is None and prior["curve"] is not None and tuned is not None:
         reliable_anchor = "INDEX"
     from .initial_threshold_view import build as initial_threshold_view
     from biathlon import initial_speed_profile
@@ -549,9 +547,6 @@ def speed_view(repository,alias,sport=None,*,duration_s=None,distance_m=None,spe
     direct_cs = speed_duration.critical_speed(tests) if not model_error else {"status":"INCONSISTENT_TESTS","count":len(tests)}
     standardized_cs = (speed_duration.standardized_critical_speed(tests, tuned)
         if tuned and not initial_active else {"status":"UNAVAILABLE","points":[]})
-    if not initial_active:
-        zone_profile = speed_zones.build(tuned, predictor, tests+boundary_tests,
-            standardized_cs if standardized_cs.get("speed_kmh") else direct_cs)
     points=[prediction(math.exp(tuned._x[0]+(tuned._x[-1]-tuned._x[0])*i/180)) for i in range(181)] if tuned else []
     # Include the exact real anchors in the chart as well as its plotting grid.
     by_duration={p["duration_s"]:p for p in points}

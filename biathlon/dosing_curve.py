@@ -2,15 +2,14 @@
 
 The component curves and measured tests are immutable. The weighted mean
 is evaluated directly, never refitted through chart samples. Positive mixtures
-preserve decreasing speed, increasing distance and C1 continuity. Measured
-HR/speed zone pairs stay fixed; capacity is inverted on the selected mixture.
+preserve decreasing speed, increasing distance and C1 continuity. HR/speed boundaries use CS from that same mixture.
 """
 from copy import deepcopy
 import math
 
 from . import hr_speed, preliminary_capacity, speed_duration, speed_zones
 
-VERSION = "dosing-index-test-30-70-v3-shared-selection"
+VERSION = "dosing-index-test-30-70-v4-normative-cs"
 SELECTION_VERSION = "working-speed-curve-v1"
 INDEX_WEIGHT, TEST_WEIGHT = .3, .7
 
@@ -54,7 +53,6 @@ class Predictor(hr_speed.ZonalPredictor):
             duration = anchor["duration_s"]
             anchor["index_speed_kmh"] = curve.index_curve.speed(duration)*3.6 if duration is not None else None
             anchor["test_speed_kmh"] = curve.test_curve.speed(duration)*3.6 if duration is not None else None
-        self.speed_range = (self.speed_for_hr(self.min_hr), self.speed_for_hr(self.max_hr))
 
     def summary(self):
         return {**super().summary(), "model_version": VERSION, "hr_is_estimate": True}
@@ -118,13 +116,16 @@ def selected_zones(view, curve, tests, *, sport=None):
     view = view or {}
     dosing = view.get("dosing_model") or {}
     profile = dosing.get("speed_zones") or view.get("speed_zones")
+    from . import zone_profile
     if profile is not None:
-        return profile
+        if profile.get("version") == zone_profile.VERSION or profile.get("status") != "AVAILABLE":
+            return profile
+        return zone_profile.build(curve, profile.get("reference_bounds_bpm"), profile.get("reference_hrmax_bpm"),
+                                  sport=sport or view.get("sport") or "Run", tests=tests)
     model = dosing.get("hr_model") or view.get("hr_model") or {}
     rows, limits = model.get("zones", [])[:4], model.get("hr_range_bpm", [])
     if len(rows) != 4 or len(limits) != 2:
         return None
-    from . import zone_profile
     offset = model.get("hr_reference_offset_bpm", 0.)
     bounds = [limits[0], *[r["hr_bpm"] for r in rows], limits[-1]]
     return zone_profile.build(curve, tuple(h+offset for h in bounds), limits[-1]+offset,
@@ -160,12 +161,7 @@ def describe(index_curve, test_curve, tests, bounds, hrmax, indices, anchors, *,
                        "distance_m": curve.distance(t), "estimated_hr_bpm": hr,
                        "evidence": "COACH_BLEND_ESTIMATE"})
     zones = speed_zones.build(curve, predictor, tests)
-    if zones.get("basis") == "TEST_CURVE_AFTER_PAIRED_PROFILE_CONFLICT":
-        zones.update(model_version=VERSION, capacity_basis="COACH_INDEX_TEST_BLEND",
-                     note="Границите използват тестовата крива поради несъвместими индексни граници; дозировката използва кривата 30/70.")
-    else:
-        zones.update(basis="COACH_INDEX_TEST_BLEND", model_version=VERSION,
-                     note="Работни скоростни зони от общата крива 30/70 за дозиране на методите.")
+    zones.update(model_version=VERSION, capacity_basis="COACH_INDEX_TEST_BLEND")
     return {**result, "status": "AVAILABLE", "points": points, "hr_model": predictor.summary(),
             "speed_zones": zones, "duration_range_s": [curve.times[0], curve.times[-1]],
             "component_versions": {"index": index_curve.model_version, "tests": test_curve.model_version},

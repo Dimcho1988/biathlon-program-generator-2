@@ -89,7 +89,7 @@ export interface DosingModel {
   zone_comparison?:Array<{zone:string;hr_bpm:number;duration_s:number|null;index_speed_kmh:number|null;test_speed_kmh:number|null;speed_kmh:number}>;
 }
 export interface StandardizedCS {status:string;speed_kmh?:number;d_prime_m?:number;difference_percent?:number|null;uses_extrapolation?:boolean;points:Array<{duration_s:number;speed_kmh:number;evidence:string}>}
-export interface SpeedZoneProfile {speed_role?:SpeedRole;is_estimated?:boolean;v10?:{status:string;speed_kmh:number|null;evidence?:string;extrapolated?:boolean|null;start_type?:"STANDING"|"FLYING"|"UNKNOWN";reason?:string};status:string;zones:Array<{zone:string;low_kmh:number;high_kmh:number|null;source:string;upper_percent_cs?:number|null}>;note?:string}
+export interface SpeedZoneProfile {cs_kmh?:number;hr_policy?:{sport_zone_bounds_bpm:number[]};speed_role?:SpeedRole;is_estimated?:boolean;v10?:{status:string;speed_kmh:number|null;evidence?:string;extrapolated?:boolean|null;start_type?:"STANDING"|"FLYING"|"UNKNOWN";reason?:string};status:string;zones:Array<{zone:string;low_kmh:number;high_kmh:number|null;source:string;upper_percent_cs?:number|null}>;note?:string}
 export interface SpeedTest {kind:"SPEED_TEST";entry_key:string;revision:number;recorded_at:string;payload:{activity_ref?:string;source?:"MANUAL";test_id?:string;name?:string;flat_terrain?:true;start_type?:"STANDING"|"FLYING"|"UNKNOWN";measurement_input?:"DISTANCE"|"SPEED";distance_m?:number;start_s:number;duration_s:number;speed_kmh:number;day:string;sport:string;enabled:boolean;use_for_cs:boolean;maximal:boolean;test_mode?:"STRICT"|"EXPLORATORY";exploratory_confirmed?:boolean;measured_duration_s?:number;comparable:true;conditions:string;coverage_percent:number|null}}
 export interface HrModel {speed_role?:SpeedRole;curve_duration_range_s?:number[];curve_speed_range_kmh?:number[];conflicting_zones?:string[][];model_version:string;hr_range_bpm:number[];speed_range_kmh:number[];zones:Array<{zone:string;hr_bpm:number;duration_s:number|null;duration_min_s:number;duration_max_s:number;speed_kmh:number;source:string;reason:string|null;index:number|null;count:number;candidate_speed_kmh?:number|null;candidate_duration_s?:number|null;candidate_reason?:string}>}
 export interface FunctionalProfilePoint {
@@ -159,7 +159,7 @@ export function parseSpeedModel(value:unknown):SpeedModel {
     z.zone!==`Z${i+1}`||!finite(z.low_kmh)||z.low_kmh<0||(i<4? !finite(z.high_kmh)||z.high_kmh<=z.low_kmh : z.high_kmh!==null&&(!finite(z.high_kmh)||z.high_kmh<=z.low_kmh))
     ||i>0&&z.low_kmh!==zones.zones[i-1].high_kmh)))throw new Error("Невалидни скоростни зони.");
   const dose=r.dosing_model;
-  if(dose&&(!["dosing-index-test-30-70-v1","dosing-index-test-30-70-v2-common-profile","dosing-index-test-30-70-v3-shared-selection"].includes(dose.model_version)||!["AVAILABLE","UNAVAILABLE"].includes(dose.status)
+  if(dose&&(!["dosing-index-test-30-70-v1","dosing-index-test-30-70-v2-common-profile","dosing-index-test-30-70-v3-shared-selection","dosing-index-test-30-70-v4-normative-cs"].includes(dose.model_version)||!["AVAILABLE","UNAVAILABLE"].includes(dose.status)
     ||dose.weights?.index!==.3||dose.weights?.tests!==.7||dose.is_maximal_test!==false||dose.use!=="METHOD_DOSING"
     ||!Array.isArray(dose.points)||dose.status==="AVAILABLE"&&dose.points.length<2
     ||dose.points.some((p,i)=>![p.duration_s,p.speed_kmh,p.distance_m,p.index_speed_kmh,p.test_speed_kmh].every(v=>finite(v)&&v>0)
