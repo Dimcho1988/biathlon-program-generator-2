@@ -13,6 +13,7 @@ import hashlib
 import json
 import logging
 import os
+from time import perf_counter
 from typing import Any, Mapping
 
 import pandas as pd
@@ -1293,6 +1294,37 @@ def refresh(repository: SnapshotRepository, *, environ: Mapping[str, str] | None
         elif previous and (release or callable(original_file_reader)):
             previous_catalog = repository.activity_calendar(context.public_alias, start, end)
         previous_laps = {r["activity_ref"]: r.get("intervals") or [] for r in previous_catalog}
+        from . import speed_candidates
+        candidate_aliases = env.get("ONFLOWS_SPEED_CANDIDATE_ATHLETES", "*").split(",")
+        scan_candidates = "*" in candidate_aliases or context.public_alias in candidate_aliases
+        prior_candidates = {r["activity_ref"]: r for r in previous_catalog if r.get("speed_candidate_summary")}
+        candidate_summaries = {}
+        candidate_seconds = 0.
+        candidate_scans = 0
+
+        def collect_candidates(ref, shadow, run_key):
+            nonlocal candidate_seconds, candidate_scans
+            if not scan_candidates:
+                return
+            meta = catalog_metadata[ref]
+            prior = prior_candidates.get(ref, {})
+            saved = prior.get("speed_candidate_summary") or {}
+            if (saved.get("version") == speed_candidates.VERSION and saved.get("run_key") == run_key
+                    and saved.get("sport") == meta["sport"] and prior.get("intervals") == meta.get("intervals")):
+                candidate_summaries[ref] = saved
+                return
+            started = perf_counter()
+            try:
+                summary = speed_candidates.summarize(shadow, meta)
+            except (ValueError, TypeError, KeyError, IndexError, ArithmeticError) as exc:
+                # This optional projection must not prevent publishing the workout.
+                logger.warning("speed_candidate_scan_skipped error=%s", type(exc).__name__)
+                summary = None
+            if summary is not None:
+                candidate_summaries[ref] = {**summary, "run_key": run_key}
+                candidate_scans += 1
+            candidate_seconds += perf_counter()-started
+
         catalog_sport_classifications: dict[str, dict[str, Any]] = {}
         catalog_provider_keys: dict[str, str] = {}
         shadow_runs: dict[str, str] = {}
@@ -1394,6 +1426,7 @@ def refresh(repository: SnapshotRepository, *, environ: Mapping[str, str] | None
                         if stored and stored.get("activity_ref") == activity_ref:
                             load_shadow = stored.get("shadow_payload")
                     if load_shadow:
+                        collect_candidates(activity_ref, load_shadow, existing_run_key)
                         record_observed_peak(load_shadow, activity_ref, detail.get("type"))
                         if refresh_speed_evidence is not None:
                             refresh_speed_evidence.record(catalog_metadata[activity_ref], load_shadow)
@@ -1417,6 +1450,7 @@ def refresh(repository: SnapshotRepository, *, environ: Mapping[str, str] | None
                 derived_payload=derived,
             )
             shadow_runs[activity_ref] = run_key
+            collect_candidates(activity_ref, derived, run_key)
             record_observed_peak(derived, activity_ref, detail.get("type"))
             if refresh_speed_evidence is not None:
                 refresh_speed_evidence.record(catalog_metadata[activity_ref], derived)
@@ -1746,8 +1780,13 @@ def refresh(repository: SnapshotRepository, *, environ: Mapping[str, str] | None
                     "shadow_key": shadow_runs.get(ref), "scientific_hash": scientific_input_hash})
                 if checkpoint:
                     catalog_row["refresh_checkpoint"] = checkpoint
+            candidate_summary = (cache.prior[ref].get("speed_candidate_summary") if ref in cache.reused
+                                 else candidate_summaries.get(ref))
+            if candidate_summary and candidate_summary.get("run_key") == shadow_runs.get(ref):
+                catalog_row["speed_candidate_summary"] = candidate_summary
             catalog_rows.append(catalog_row)
         repository.upsert_activity_catalog(context.public_alias, catalog_rows)
+        logger.info("speed_candidate_scan enabled=%s scanned=%d seconds=%.4f", scan_candidates, candidate_scans, candidate_seconds)
         logger.info("real_refresh_activity_reuse prior=%d reused=%d analyzed=%d",
                     len(previous_catalog), len(cache.reused), dataset.processed_activities - len(cache.reused))
         logger.warning(

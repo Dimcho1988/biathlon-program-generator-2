@@ -1,0 +1,61 @@
+"use client";
+
+import Link from "next/link";
+import {useRouter} from "next/navigation";
+import {useState} from "react";
+import {saveModel, type SpeedModel} from "../lib/models";
+import {clockTime, speedNumber} from "../lib/speed-tests";
+
+export function SpeedCandidateList({model, canEdit}: {model: SpeedModel; canEdit: boolean}) {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  const [confirmed, setConfirmed] = useState<string[]>([]);
+  const groups = (model.candidate_activities ?? []).map(group => ({
+    ...group,
+    points: group.points.filter(p => !model.tests.some(t => t.payload.activity_ref === group.activity_ref
+      && t.payload.start_s === p.start_s && t.payload.duration_s === p.duration_s)),
+  })).filter(group => group.points.length);
+  if (!groups.length && !message) return null;
+
+  async function accept(ref: string, runKey: string, start: number, end: number, duration: number, id: string) {
+    setBusy(true);
+    setMessage("");
+    try {
+      await saveModel("speed-test", {activity_ref: ref, start_s: start, candidate_end_s: end,
+        duration_s: duration, expected_source_run_key: runKey, maximal: true, comparable: true,
+        conditions: "Потвърдено максимално усилие при съпоставими условия.", expected_revision: 0});
+      setConfirmed(old => [...old, id]);
+      setMessage("Тестът е записан.");
+      router.refresh();
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Записването не завърши.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <section aria-label="Предложения от тренировки">
+    <h3>Предложения от тренировки</h3>
+    {groups.map(group => <details key={group.activity_ref}>
+      <summary>{group.day} · {group.name} · {group.points.length} {group.points.length === 1 ? "отсечка" : "отсечки"}</summary>
+      <p><Link href={`/activities/${group.activity_ref}`}>Отвори активността</Link></p>
+      {group.points.map(p => {
+        const id = [group.source_run_key, p.start_s, p.end_s].join("-");
+        return <div key={id}>
+          <p><strong>{clockTime(p.duration_s)} · {speedNumber(p.speed_kmh)} км/ч Vflat</strong><br/>
+            {clockTime(p.start_s)}–{clockTime(p.end_s)} от началото · {speedNumber(p.coverage_percent)}% покритие<br/>
+            {p.difference_percent >= 0 ? "+" : ""}{speedNumber(p.difference_percent)}% спрямо кривата ({speedNumber(p.reference_kmh)} км/ч)</p>
+          {p.status === "OBSERVATION" ? <p>Наблюдение · единично кратко усилие без потвърдено повторение.</p> : <>
+            {p.duration_s <= 30 && p.repeat && <p>Второ усилие от {clockTime(p.repeat.start_s)} · {speedNumber(p.repeat.speed_kmh)} км/ч.</p>}
+            {canEdit && <button type="button" className="action-button secondary" disabled={busy || confirmed.includes(id)}
+              onClick={() => accept(group.activity_ref, group.source_run_key, p.start_s, p.end_s, p.duration_s, id)}>
+              {confirmed.includes(id) ? "Записан тест" : "Потвърди максимално усилие при съпоставими условия"}
+            </button>}
+          </>}
+        </div>;
+      })}
+    </details>)}
+    {message && <p role="status">{message}</p>}
+  </section>;
+}

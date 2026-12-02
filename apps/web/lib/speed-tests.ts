@@ -62,6 +62,7 @@ export function parseSpeedPreview(value:unknown):SpeedPreview {
 }
 export function speedTestError(detail:unknown):string {
   const messages:Record<string,string> = {
+    "Speed candidate changed; reload before confirming":"Кривата или отсечката е променена. Обнови предложенията преди потвърждение.",
     "Model input changed; reload before editing":"Тестът е променен от друга сесия. Обновете страницата преди запис.",
     "Activity analysis changed; preview the segment again":"Анализът на активността е обновен. Проверете участъка отново преди запис.",
     "Full Vflat samples are required":"Липсват подробни данни за скоростта. Обновете анализите на активностите от началния екран.",

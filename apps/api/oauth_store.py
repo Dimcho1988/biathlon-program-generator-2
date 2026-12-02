@@ -1946,7 +1946,7 @@ class SupabasePilotRepository(SnapshotRepository):
             )
         payload = [
             {
-                **{k: v for k, v in activity.items() if k != "refresh_checkpoint"},
+                **{k: v for k, v in activity.items() if k not in {"refresh_checkpoint", "speed_candidate_summary"}},
                 "athlete_alias": athlete_alias,
                 "metadata_synced_at": datetime.now(timezone.utc).isoformat(),
                 "last_seen_at": datetime.now(timezone.utc).isoformat(),

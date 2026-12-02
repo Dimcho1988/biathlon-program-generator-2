@@ -42,9 +42,15 @@ class SpeedTestInput(Strict):
     start_type: Literal["STANDING", "FLYING", "UNKNOWN"] = "UNKNOWN"
     expected_revision: int = Field(default=0,ge=0,strict=True)
     expected_source_run_key: str | None = Field(default=None,pattern=r"^[a-f0-9]{64}$")
+    candidate_end_s: int | None = Field(default=None,ge=11,le=216316,strict=True)
 
     @model_validator(mode="after")
     def attest_test_mode(self):
+        if self.candidate_end_s is not None and (
+            self.test_mode != "STRICT" or self.candidate_end_s < self.start_s + self.duration_s
+            or not self.expected_source_run_key
+        ):
+            raise ValueError("A candidate requires its original end and source recording")
         if self.test_mode == "STRICT" and not self.maximal:
             raise ValueError("A strict test requires a maximal continuous effort")
         if self.test_mode == "EXPLORATORY":

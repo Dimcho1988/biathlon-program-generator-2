@@ -386,3 +386,25 @@ def test_preview_api_respects_explicit_mode_and_existing_auth(monkeypatch):
     assert client.get(url+"&test_mode=EXPLORATORY").status_code==401
     assert client.get(url+"&test_mode=OPEN",headers=headers).status_code==422
     assert repo.saved==[]
+
+
+def test_candidate_confirmation_preserves_effective_duration_and_rejects_stale_or_unconfirmed(monkeypatch):
+    repo = Store()
+    body = SpeedTestInput(activity_ref=REF, start_s=2, duration_s=60, candidate_end_s=90,
+        maximal=True, comparable=True, conditions="same course", expected_source_run_key="a"*64)
+    point = dict(start_s=2, end_s=90, duration_s=60, measured_duration_s=57, speed_kmh=24.,
+                 coverage_percent=95., reference_kmh=23., difference_percent=100/23, status="CANDIDATE")
+    group = {"activity_ref": REF, "source_run_key": "a"*64, "points": [point]}
+    monkeypatch.setattr(m, "speed_view", lambda *_: {"candidate_activities": [group]})
+    m.save_test(repo, "ath-test", body, UUID(int=1))
+    payload = repo.saved[0]["p_payload"]
+    assert (payload["duration_s"], payload["candidate_end_s"], payload["distance_m"]) == (60, 90, 400)
+    assert payload["source"] == "CANDIDATE" and m._curve_test(payload)
+    point["status"] = "OBSERVATION"
+    with pytest.raises(HTTPException) as obs:
+        m.save_test(repo, "ath-test", body, UUID(int=1))
+    assert obs.value.status_code == 409
+    with pytest.raises(HTTPException) as changed:
+        m.save_test(repo, "ath-test", body.model_copy(update={"expected_source_run_key":"b"*64}), UUID(int=1))
+    assert changed.value.status_code == 409
+    assert len(repo.saved) == 1

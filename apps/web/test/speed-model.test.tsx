@@ -233,3 +233,15 @@ describe("private read-only preview route",()=>{
     expect(getSpeedPreview).not.toHaveBeenCalled();
   });
 });
+
+it("shows automatic offers with a confirm action only for eligible points and editors",()=>{
+  const point={start_s:60,end_s:80,duration_s:20,speed_kmh:22,reference_kmh:21,difference_percent:4.76,coverage_percent:100};
+  const group={activity_ref:ref,source_run_key:"a".repeat(64),day:"2026-09-10",name:"Интервали"};
+  function page(status:"CANDIDATE"|"OBSERVATION",canEdit:boolean){
+    return renderToStaticMarkup(<SpeedModelPanel model={{...model,candidate_activities:[{...group,points:[{...point,status}]}]}} canEdit={canEdit}/>);
+  }
+  expect(page("CANDIDATE",true)).toContain("Потвърди максимално усилие");
+  expect(page("CANDIDATE",false)).not.toContain("Потвърди максимално усилие");
+  expect(page("OBSERVATION",true)).toContain("единично кратко усилие");
+  expect(page("OBSERVATION",true)).not.toContain("Потвърди максимално усилие");
+});

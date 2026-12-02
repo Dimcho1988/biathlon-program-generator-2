@@ -28,7 +28,8 @@ class RefreshSpeedEvidence:
                               if r.get('quality_status') == 'provider_missing'}
         # The refreshed interval is replaced in full, including removed or
         # failed recordings. Old rows in that interval must not fill its holes.
-        self.catalog = {r['activity_ref']: deepcopy(r) for r in inputs['calendar']['activities']
+        self.catalog = {r['activity_ref']: deepcopy({k: v for k, v in r.items() if k != 'speed_candidate_summary'})
+                        for r in inputs['calendar']['activities']
                         if r['local_date'] < start.isoformat()}
         self.history = {r['activity_ref']: deepcopy(r) for r in inputs['history']
                         if r['local_date'] < start.isoformat()}

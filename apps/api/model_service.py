@@ -20,6 +20,7 @@ from biathlon.sport_heart_rate import local_settings, reference_offset, policy a
 from .trainability_history import usable_admission, HISTORY_DAYS, history_from_calendar, robust_mean, read_calendar, window_start
 from .model_schemas import RecoveryConfigInput, RecoveryHistoryV2, initial_settings
 from .oauth_store import HistoricalGenerationReferenceConflict, PersistentStoreFailure
+from .speed_candidates import offers as speed_candidate_offers
 from .speed_segments import segment_measurement
 
 SPEED_TEST_DAYS=90
@@ -206,8 +207,30 @@ def save_test(repository,alias,body,actor):
     today=datetime.now(timezone.utc).astimezone(ZoneInfo(settings.timezone)).date()
     if not day or not window_start(today,SPEED_TEST_DAYS).isoformat()<=day<=today.isoformat():
         raise HTTPException(422,"Choose a test within the last 90 days")
-    measured=segment_measurement(shadow,body.start_s,body.duration_s,body.test_mode)
+    if body.candidate_end_s is None:
+        measured=segment_measurement(shadow,body.start_s,body.duration_s,body.test_mode)
+    else:
+        saved = next((e["payload"] for e in entries if e["kind"] == "SPEED_TEST" and e["entry_key"] == key), {})
+        if (body.expected_revision and saved.get("source") == "CANDIDATE"
+                and saved.get("candidate_end_s") == body.candidate_end_s and saved.get("source_run_key") == row.get("shadow_run_key")):
+            measured = {k: saved[k] for k in ("source", "speed_kmh", "coverage_percent", "measured_duration_s",
+                                              "distance_m", "distance_basis", "reference_kmh", "difference_percent")}
+        else:
+            view = speed_view(repository, alias, activity["sport"])
+            point = next((p for group in view["candidate_activities"]
+                          if group["activity_ref"] == body.activity_ref and group["source_run_key"] == body.expected_source_run_key
+                          for p in group["points"] if p["status"] == "CANDIDATE"
+                          and (p["start_s"], p["end_s"], p["duration_s"]) ==
+                              (body.start_s, body.candidate_end_s, body.duration_s)), None)
+            if point is None:
+                raise HTTPException(409, "Speed candidate changed; reload before confirming")
+            measured = {k: point[k] for k in ("speed_kmh", "coverage_percent", "measured_duration_s",
+                                              "reference_kmh", "difference_percent")}
+            measured.update(source="CANDIDATE", distance_basis="VFLAT_EQUIVALENT",
+                            distance_m=point["speed_kmh"]*body.duration_s/3.6)
     payload=body.model_dump(mode="json",exclude={"expected_revision","expected_source_run_key"})
+    if body.candidate_end_s is None:
+        payload.pop("candidate_end_s", None)
     payload.update(measured)
     payload.update({"schema_version":"speed-test-v1","day":day,"sport":activity["sport"],
         "input_hash":shadow.get("input_hash"),"configuration_fingerprint":shadow.get("configuration_fingerprint"),
@@ -563,6 +586,8 @@ def speed_view(repository,alias,sport=None,*,duration_s=None,distance_m=None,spe
         "speed_correction":{"model_version":vflat_version,"config_version":vflat_config},
         "test_window":{"start":start.isoformat(),"end":test_end.isoformat()},
         "historical_calibration": historical_calibration,
+        "candidate_activities": speed_candidate_offers(activities, sport,
+            tuned if not initial_active and not model_error and not historical_calibration else None),
         "index_window":index_window,"index_freshness":index_freshness,
         "activities":[{"activity_ref":a["activity_ref"],"name":a.get("name") or a["sport"],"day":a.get("local_date"),"sport":a["sport"],"elapsed_s":a.get("elapsed_time_s")} for a in activities],
         "status":model_status,

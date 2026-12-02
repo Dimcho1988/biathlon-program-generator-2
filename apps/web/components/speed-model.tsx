@@ -9,6 +9,7 @@ import {useState} from "react";
 import {useRouter} from "next/navigation";
 import {saveModel,type SpeedModel,type SpeedTest,type Prediction,type AccountingPrediction,type InitialThresholdEstimate} from "../lib/models";
 import {HrSpeedZones} from "./hr-speed-zones";
+import {SpeedCandidateList} from "./speed-candidate-list";
 import {SpeedTestEditor} from "./speed-test-editor";
 import {clockTime,manualClockTime,manualTestPayload} from "../lib/speed-tests";
 import {ManualSpeedTestEditor} from "./manual-speed-test";
@@ -71,7 +72,7 @@ export function SpeedModelPanel({model,canEdit,activityRef,predictionInput="minu
   async function toggle(t:SpeedTest){
     setBusy(true);setMessage("");setPending(null);
     const p=t.payload;
-    try{const result=p.source==="MANUAL"?await saveModel("speed-test-manual",manualTestPayload(t,!p.enabled)):await saveModel("speed-test",{activity_ref:p.activity_ref,start_s:p.start_s,duration_s:p.duration_s,maximal:p.maximal,test_mode:p.test_mode??"STRICT",exploratory_confirmed:p.test_mode==="EXPLORATORY",comparable:true,enabled:!p.enabled,use_for_cs:p.use_for_cs,conditions:p.conditions,expected_revision:t.revision});setPending({key:t.entry_key,revision:result.revision});router.refresh();}
+    try{const result=p.source==="MANUAL"?await saveModel("speed-test-manual",manualTestPayload(t,!p.enabled)):await saveModel("speed-test",{activity_ref:p.activity_ref,start_s:p.start_s,duration_s:p.duration_s,...(p.source==="CANDIDATE"?{candidate_end_s:p.candidate_end_s,expected_source_run_key:p.source_run_key}:{}),maximal:p.maximal,test_mode:p.test_mode??"STRICT",exploratory_confirmed:p.test_mode==="EXPLORATORY",comparable:true,enabled:!p.enabled,use_for_cs:p.use_for_cs,conditions:p.conditions,expected_revision:t.revision});setPending({key:t.entry_key,revision:result.revision});router.refresh();}
     catch(e){setMessage(e instanceof Error?e.message:"Неуспешен запис.");}finally{setBusy(false);}
   }
   return <>
@@ -117,6 +118,7 @@ export function SpeedModelPanel({model,canEdit,activityRef,predictionInput="minu
     <SpeedZonesSummary key={`${model.sport}:${model.source_generation_id}:${model.source_revision}`} hrSource={model.hr_zone_source} profile={model.speed_zones} speedRole={model.speed_role} sport={model.sport} generation={model.source_generation_id} revision={model.source_revision}/>
     {model.hr_model && !model.speed_zones?.hr_policy && <HrSpeedZones model={model.hr_model} admission={model.index_admission} indexWindow={model.index_window} indexFreshness={model.index_freshness} zoneSource={model.hr_zone_source} speedRole={model.speed_role}/>}
     <section className="history-section" id="speed-tests"><h2>Максимални тестове и контролни стартове</h2>
+      <SpeedCandidateList model={model} canEdit={canEdit}/>
       {canEdit&&<div className="model-controls" role="group" aria-label="Източник на теста">
         <button type="button" className="action-button secondary" aria-pressed={testSource==="ACTIVITY"} onClick={()=>setTestSource("ACTIVITY")}>От записана активност</button>
         <button type="button" className="action-button secondary" aria-pressed={testSource==="MANUAL"} onClick={()=>setTestSource("MANUAL")}>Ръчен тест</button>
@@ -129,7 +131,7 @@ export function SpeedModelPanel({model,canEdit,activityRef,predictionInput="minu
       {!model.tests.some(t=>t.payload.sport===model.sport)?<p>Още няма записани тестове за този спорт.</p>:<div className="activity-table-wrap"><table>
         <thead><tr><th>Дата / тест</th><th>Време</th><th>Скорост</th><th>Роля в модела</th><th>Източник</th></tr></thead>
         <tbody>{model.tests.filter(t=>t.payload.sport===model.sport).map(t=><tr key={t.entry_key}>
-          <td>{t.payload.day}{t.payload.source==="MANUAL"?<><br/>{t.payload.name}</>:<><br/>{time(t.payload.start_s)}–{time(t.payload.start_s+t.payload.duration_s)}</>}
+          <td>{t.payload.day}{t.payload.source==="MANUAL"?<><br/>{t.payload.name}</>:<><br/>{time(t.payload.start_s)}–{time(t.payload.candidate_end_s??(t.payload.start_s+t.payload.duration_s))}</>}
             {t.payload.test_mode==="EXPLORATORY"&&<p><strong>Пробен · {n(t.payload.coverage_percent??0)}% покритие</strong></p>}
           </td>
           <td>{manualClockTime(t.payload.duration_s)}</td><td><PreferredSpeed speed={t.payload.speed_kmh} sport={t.payload.sport}/><br/><small>{t.payload.source==="MANUAL"?"Равен терен":"Vflat"}</small></td>
