@@ -230,14 +230,39 @@ def zone_adjustment(hr, centers, corrections):
     return corrections[i]*(1-w)+corrections[i+1]*w
 
 
-def adjusted(curve, tests, hr_for_speed, centers, corrections, *, duration_centers=None):
+class VolumeAdjustedTail(ScaledCurve):
+    model_version = VERSION + "-single-volume-tail-v1"
+
+    def __init__(self, base, tail):
+        self.base = base
+        self.tail = tail
+        self.anchor = base.anchor
+        self.times = tuple(sorted(set(t for t in base.times if t < self.anchor)
+                                  | {t for t in tail.times if t >= self.anchor}))
+        self._x = tuple(map(math.log, self.times))
+        self.speeds = tuple(self.speed(t) for t in self.times)
+
+    def speed(self, t):
+        return (self.base if t <= self.anchor else self.tail).speed(t)
+
+    def log_slope(self, t):
+        return (self.base if t <= self.anchor else self.tail).log_slope(t)
+
+    def point_metadata(self, t):
+        return {**self.base.point_metadata(t),
+                "additional_correction": self.speed(t)/self.base.speed(t)-1}
+
+
+def adjusted(curve, tests, hr_for_speed, centers, corrections, *, duration_centers=None,
+             single_test_tail=False):
     """Warp duration, fade the correction to zero at observed anchors.
 
     Build the resulting C1 bounded curve, reducing correction if necessary.
     This validates speed and distance monotonicity mathematically per segment,
     rather than trusting a chart grid to establish physical invertibility.
     """
-    if getattr(curve,"calibration_mode",None) in ("SINGLE_ANCHOR_SCALE", "TWO_ANCHOR_5PCT", "MULTIPOINT_C1_5PCT"):
+    apply_tail = single_test_tail and type(curve) is ScaledCurve and len(tests) == 1
+    if not apply_tail and getattr(curve,"calibration_mode",None) in ("SINGLE_ANCHOR_SCALE", "TWO_ANCHOR_5PCT", "MULTIPOINT_C1_5PCT"):
         # History positions preliminary capacities. Later time warping must
         # not change a calibrated shape or its relative continuation corridor.
         return curve,0.
@@ -257,10 +282,15 @@ def adjusted(curve, tests, hr_for_speed, centers, corrections, *, duration_cente
             # Keep the reference domain endpoints fixed as well.
             fade*=smoothstep((math.log(t)-x0)/.2)*smoothstep((x1-math.log(t))/.2)
             position = -math.log(t) if duration_centers is not None else hr_for_speed(v*3.6)
+            if apply_tail and t <= curve.anchor:
+                fade = 0.
             correction=zone_adjustment(position,locations,corrections)*fade*factor
             pairs.append((t*(1+correction),v))
         try:
-            return Curve(tuple(t for t,v in pairs),tuple(v for t,v in pairs)),factor
+            if factor == 0:
+                return curve, 0.
+            result = Curve(tuple(t for t,v in pairs),tuple(v for t,v in pairs))
+            return (VolumeAdjustedTail(curve, result) if apply_tail else result), factor
         except ValueError:
             continue
     return curve,0.

@@ -58,6 +58,16 @@ class Predictor(hr_speed.ZonalPredictor):
         return {**super().summary(), "model_version": VERSION, "hr_is_estimate": True}
 
 
+def performance_curve(view, tests, prior=None):
+    curve = speed_duration.calibrated(tests, prior=prior)
+    tail = view.get("single_test_volume_tail")
+    if tail and len(tests) == 1:
+        curve, _ = speed_duration.adjusted(
+            curve, tests, None, [], tail["corrections"], single_test_tail=True,
+            duration_centers=tail["duration_centers"])
+    return curve
+
+
 def from_view(view):
     """Reconstruct only an explicitly available, versioned dosing model."""
     evidence = (view or {}).get("dosing_model") or {}
@@ -70,7 +80,7 @@ def from_view(view):
     if prior is None or not tests or any(not t.get("maximal") or t.get("test_mode", "STRICT") != "STRICT"
                                        or t.get("generated") or t.get("is_estimated") for t in tests):
         return None
-    return Curve(prior, speed_duration.calibrated(tests))
+    return Curve(prior, performance_curve(view, tests))
 
 
 def selected(view):
@@ -107,7 +117,7 @@ def selected(view):
     prior = preliminary_capacity.curve_from_summary(view.get("preliminary_capacity"))
     if not tests and prior is None:
         raise ValueError("NO_INDIVIDUAL_SPEED_CURVE")
-    curve = speed_duration.with_ten_second_tail(speed_duration.calibrated(tests, prior=prior))
+    curve = speed_duration.with_ten_second_tail(performance_curve(view, tests, prior))
     return curve, tests, "INDIVIDUAL_TEST_CURVE" if tests else "INDIVIDUAL_PRIOR_CURVE"
 
 

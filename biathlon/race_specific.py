@@ -19,7 +19,7 @@ def reference(profile, view, event, today):
     if not tests:
         return result
     try:
-        curve = speed_duration.calibrated(tests, prior=preliminary_capacity.curve_from_summary(view.get("preliminary_capacity")))
+        curve = dosing_curve.performance_curve(view, tests, prior=preliminary_capacity.curve_from_summary(view.get("preliminary_capacity")))
         seconds = event["duration_min"]*60 if event.get("source") == "COURSE_EXPECTATION" else curve.inverse(event["distance_m"],distance=True)
         working, _, working_source = dosing_curve.selected(view)
         blend = working if working_source == "BLENDED_DOSING_CURVE" else None

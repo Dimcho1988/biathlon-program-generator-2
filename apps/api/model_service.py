@@ -436,10 +436,20 @@ def speed_view(repository,alias,sport=None,*,duration_s=None,distance_m=None,spe
             warnings.append(model_error)
     else:
         tuned=prior["curve"]
+    correction_fraction = 0.
+    correction_volumes = volumes
+    if tuned is not None and len(tests) == 1:
+        correction_volumes = volume_evidence.get("tail_weekly_minutes", {})
+    corrections = [speed_duration.volume_correction(z, correction_volumes.get(z)) for z in volumes]
+    tail_params = None
+    if tuned is not None and len(tests) == 1:
+        duration_centers = hr_speed.volume_duration_centers(sport_settings.zone_bounds_bpm)
+        tuned, correction_fraction = speed_duration.adjusted(
+            tuned, tests, None, [], corrections, single_test_tail=True,
+            duration_centers=duration_centers)
+        if correction_fraction:
+            tail_params = {"duration_centers":duration_centers, "corrections":corrections}
     tuned = speed_duration.with_ten_second_tail(tuned)
-    # History has already positioned the preliminary expert TIME anchors.
-    # Never deform the calibrated curve again with a second volume correction.
-    corrections=[speed_duration.volume_correction(z,volumes[z]) for z in volumes]
     from biathlon import speed_zones
     dosing = _dosing_boundary(dosing_curve.describe(prior["curve"], tuned if not model_error else None, tests,
         sport_settings.zone_bounds_bpm, sport_settings.hrmax_bpm, indices, prior["anchors"],
@@ -513,6 +523,7 @@ def speed_view(repository,alias,sport=None,*,duration_s=None,distance_m=None,spe
                 "status": model_status, **initial_metadata,
                 "index_summary": indices, "index_window": index_window, "index_freshness": index_freshness,
                 "tests": entries, "active_test_keys": [e["entry_key"] for e in entries if e["payload"] in tests],
+                "single_test_volume_tail":tail_params,
                 "preliminary_capacity": preliminary_capacity.summary(prior),
                 "hr_model": hr_model,
                 "speed_zones": zone_profile,
@@ -604,7 +615,8 @@ def speed_view(repository,alias,sport=None,*,duration_s=None,distance_m=None,spe
         "volume_scope":"ALL_SPORTS","volume_weekly_min":volumes,"history_days":volume_evidence["days"],
         "volume_history_basis":volume_evidence["basis"],"total_weekly_minutes":volume_evidence["total_weekly_minutes"],
         "hr_zone_source":getattr(settings,"hr_zone_source","MANUAL"),
-        "zone_corrections":dict(zip(volumes,corrections)),"correction_applied_fraction":0.,
+        "zone_corrections":dict(zip(volumes,corrections)),"correction_applied_fraction":correction_fraction,
+        "correction_volume_weekly_min":correction_volumes,"single_test_volume_tail":tail_params,
         "preliminary_capacity":preliminary_capacity.summary(prior),
         "calibration_diagnostics":preliminary_capacity.calibration_diagnostics(prior,tests) if not model_error else {"model_error":model_error},
         "functional_profile":build_functional_profile(None if initial_active else tuned,tests,zone_weekly_min=volumes,exposure_source=volume_evidence["basis"]),
@@ -653,6 +665,18 @@ def _speed_volume_evidence(source, activities, today):
     all_zones_complete=not incomplete_hr
     # Every activity needs exactly one valid record per zone. Missing or invalid
     # rows are unknown, not zero; positive partial sums are explicit lower totals.
+    tail_zones = {}
+    independent = []
+    for activity in measured:
+        ledger = activity.get("load_source") or {}
+        seconds = ledger.get("source_seconds") or {}
+        hr_only = (ledger.get("leading_indicator") == "HEART_RATE"
+                   and valid(seconds.get("HEART_RATE")) and seconds["HEART_RATE"] > 0
+                   and seconds.get("SPEED") == 0)
+        if hr_only or (not seconds and ledger.get("calibration_eligible") is not False
+                       and activity.get("quality_status") not in {"limited", "excluded", "provider_missing"}
+                       and (activity.get("hr_coverage_percent") or 0) > 0):
+            independent.append(activity)
     for z in zones:
         values=[]
         complete=not incomplete_hr
@@ -669,6 +693,11 @@ def _speed_volume_evidence(source, activities, today):
                 complete=False
         all_zones_complete=all_zones_complete and complete
         if complete or sum(values)>0:zones[z]=7*sum(values)/days
+        if independent and len(independent) == len(measured) and not extra_refs and not any(unexplained.values()):
+            rows_by_activity = [[row.get("equivalent_time_min") for row in a.get("zones", [])
+                                 if row.get("zone") == z] for a in independent]
+            if all(len(row) == 1 and valid(row[0]) for row in rows_by_activity):
+                tail_zones[z] = 7*sum(row[0] for row in rows_by_activity)/days
     durations={}
     duration_sources={}
     missing=set()
@@ -709,6 +738,6 @@ def _speed_volume_evidence(source, activities, today):
     total=None if missing or unexplained["excluded"] or ambiguous_identity else 7*sum(durations.values())/days
     basis="HR_MEASURED" if all_zones_complete else "HR_PARTIAL" if any(v is not None and v>0 for v in zones.values()) else "TOTAL_DURATION" if total is not None else "UNAVAILABLE"
     warnings=(["ELAPSED_ONLY_DURATION_ESTIMATE"] if "CATALOG_ELAPSED_TIME" in duration_sources.values() else [])
-    return {"zone_weekly_q":zones,"total_weekly_minutes":total,"days":days,"basis":basis,
+    return {"zone_weekly_q":zones,"tail_weekly_minutes":tail_zones,"total_weekly_minutes":total,"days":days,"basis":basis,
             "duration_sources":duration_sources,"missing_duration_refs":sorted(missing),
             "unexplained_quality_counts":unexplained,"warnings":warnings}

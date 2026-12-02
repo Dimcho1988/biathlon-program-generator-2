@@ -125,3 +125,33 @@ def test_multipoint_mode_retains_every_accepted_measurement():
     repo.add("paired", -1, value=6.)
     changed = service.speed_view(repo, "ath-test", "Run")
     assert [p["speed_kmh"] for p in view["points"]] == [p["speed_kmh"] for p in changed["points"]]
+
+
+def test_hr_volume_only_modifies_longer_single_test_predictions(monkeypatch):
+    from biathlon import dosing_curve
+
+    repo = Repository()
+    measured_test(repo, 1050., 20.5714285714)
+    week = (366.12, 90.54, 44.58, 36.05, 29.47)
+    yesterday = (NOW.date() - timedelta(days=1)).isoformat()
+    ledger = {"calibration_eligible": False, "leading_indicator": "HEART_RATE",
+              "source_seconds": {"HEART_RATE": 3000, "SPEED": 0}}
+    activity = {"activity_ref": "sample", "sport": "Run", "date": yesterday,
+                "duration_min": 50, "load_source": ledger,
+                "zones": [{"zone": z, "equivalent_time_min": w*40/7}
+                          for z, w in zip(speed_duration.VOLUME_RANGES_MIN, week)]}
+    history = {"period_start": (NOW.date()-timedelta(days=40)).isoformat(),
+               "period_end": yesterday, "activities": [activity]}
+    monkeypatch.setattr(repo, "active_activity_calendar", lambda *args:
+                        {"activities": [], "snapshot_payload": {"load_history": history}})
+    view = service.speed_view(repo, "ath-test", "Run", duration_s=10800)
+    assert view["correction_applied_fraction"] == 1
+    curve, tests, _ = dosing_curve.selected(view)
+    reference = speed_duration.calibrated(tests)
+    for t in (60, 600, 1050):
+        assert curve.speed(t) == reference.speed(t)
+    for t, expected in ((3600, 19.214), (7200, 18.374), (10800, 16.963)):
+        assert curve.speed(t)*3.6 == pytest.approx(expected, abs=.002)
+    assert view["prediction"]["speed_kmh"] == pytest.approx(curve.speed(10800)*3.6)
+    ledger["source_seconds"]["SPEED"] = 100
+    assert service.speed_view(repo, "ath-test", "Run")["correction_applied_fraction"] == 0
