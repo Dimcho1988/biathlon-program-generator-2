@@ -143,7 +143,7 @@ def _calibration_metadata(row):
     # Match a full refresh's measured metadata. Previously calculated duration
     # and load must not enter the initial model through a catalog summary.
     derived = {"canonical_summary", "canonical_training_load", "latest_shadow_run_key",
-               "latest_canonical_run_key", "input_key", "quality_reason", "hr_coverage_percent"}
+               "latest_canonical_run_key", "input_key", "quality_reason", "hr_coverage_percent", "speed_candidate_summary"}
     if row.get("quality_status") != "provider_missing":
         derived.add("quality_status")
     return {k: v for k, v in row.items() if k not in derived}
@@ -222,6 +222,10 @@ def refresh_hr_calibration(repository, *, athlete_alias, athlete_settings, base_
             run_key = repository.publish_recalibrated_shadow(athlete_alias=athlete_alias, activity_ref=ref,
                 input_key=row["input_key"], derived_payload=derived)
         target = by_ref[ref]
+        summary = target.get("speed_candidate_summary")
+        if summary and summary.get("run_key") == target["latest_shadow_run_key"]:
+            # An HR-only revision shares the same independent Vflat series and lap bounds.
+            target["speed_candidate_summary"] = {**summary, "run_key": run_key}
         target["latest_shadow_run_key"] = run_key
         updated_hashes[ref] = immutable["input_hash"]
         identity = (row["sport"], day)

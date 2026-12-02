@@ -395,7 +395,7 @@ def test_candidate_confirmation_preserves_effective_duration_and_rejects_stale_o
     point = dict(start_s=2, end_s=90, duration_s=60, measured_duration_s=57, speed_kmh=24.,
                  coverage_percent=95., reference_kmh=23., difference_percent=100/23, status="CANDIDATE")
     group = {"activity_ref": REF, "source_run_key": "a"*64, "points": [point]}
-    monkeypatch.setattr(m, "speed_view", lambda *_: {"candidate_activities": [group]})
+    monkeypatch.setattr(m, "speed_view", lambda *_, **kwargs: {"candidate_activities": [group]})
     m.save_test(repo, "ath-test", body, UUID(int=1))
     payload = repo.saved[0]["p_payload"]
     assert (payload["duration_s"], payload["candidate_end_s"], payload["distance_m"]) == (60, 90, 400)

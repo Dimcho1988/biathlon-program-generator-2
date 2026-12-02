@@ -216,7 +216,7 @@ def save_test(repository,alias,body,actor):
             measured = {k: saved[k] for k in ("source", "speed_kmh", "coverage_percent", "measured_duration_s",
                                               "distance_m", "distance_basis", "reference_kmh", "difference_percent")}
         else:
-            view = speed_view(repository, alias, activity["sport"])
+            view = speed_view(repository, alias, activity["sport"], include_candidates=True)
             point = next((p for group in view["candidate_activities"]
                           if group["activity_ref"] == body.activity_ref and group["source_run_key"] == body.expected_source_run_key
                           for p in group["points"] if p["status"] == "CANDIDATE"
@@ -331,7 +331,7 @@ def _speed_view_inputs(repository, alias):
 
 
 def speed_view(repository,alias,sport=None,*,duration_s=None,distance_m=None,speed_kmh=None,hr_bpm=None,
-               initial_history_days=None, _inputs=None, _capacity_only=False):
+               initial_history_days=None, _inputs=None, _capacity_only=False, include_candidates=False):
     from biathlon import hr_speed
     from .activity_shadow_pipeline import activity_shadow_configuration_fingerprint
     from vflat_b65.sports import speed_model_versions
@@ -587,7 +587,7 @@ def speed_view(repository,alias,sport=None,*,duration_s=None,distance_m=None,spe
         "test_window":{"start":start.isoformat(),"end":test_end.isoformat()},
         "historical_calibration": historical_calibration,
         "candidate_activities": speed_candidate_offers(activities, sport,
-            tuned if not initial_active and not model_error and not historical_calibration else None),
+            tuned if include_candidates and not initial_active and not model_error and not historical_calibration else None),
         "index_window":index_window,"index_freshness":index_freshness,
         "activities":[{"activity_ref":a["activity_ref"],"name":a.get("name") or a["sport"],"day":a.get("local_date"),"sport":a["sport"],"elapsed_s":a.get("elapsed_time_s")} for a in activities],
         "status":model_status,

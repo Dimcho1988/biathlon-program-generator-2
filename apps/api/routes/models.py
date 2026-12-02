@@ -83,7 +83,7 @@ def speed_model(sport: str | None = None, duration_s: float | None = None,
     alias = dependencies.model_alias(authorization, athlete_alias)
     try:
         return model_service.speed_view(dependencies.repository(),alias,sport,duration_s=duration_s,distance_m=distance_m,speed_kmh=speed_kmh,hr_bpm=hr_bpm,
-            initial_history_days=initial_history_days)
+            initial_history_days=initial_history_days,include_candidates=True)
     except PersistentStoreFailure as exc:
         raise HTTPException(503,"Speed model sources are unavailable") from exc
 
