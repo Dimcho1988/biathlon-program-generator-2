@@ -14,7 +14,7 @@ from urllib.parse import quote
 from zoneinfo import ZoneInfo
 from fastapi import HTTPException
 
-from biathlon import recovery_v2, speed_duration, preliminary_capacity, dosing_curve, speed_anchor_policy
+from biathlon import recovery_v2, speed_duration, preliminary_capacity, dosing_curve, speed_anchor_policy, training_curve
 from biathlon.athlete_functional_profile import build_functional_profile
 from biathlon.sport_heart_rate import local_settings, reference_offset, policy as sport_hr_policy, is_cycling
 from .trainability_history import usable_admission, HISTORY_DAYS, history_from_calendar, robust_mean, read_calendar, window_start
@@ -450,6 +450,17 @@ def speed_view(repository,alias,sport=None,*,duration_s=None,distance_m=None,spe
         if correction_fraction:
             tail_params = {"duration_centers":duration_centers, "corrections":corrections}
     tuned = speed_duration.with_ten_second_tail(tuned)
+    base_curve = tuned
+    local_fit = None
+    offers = []
+    if base_curve is not None and not model_error and not historical_calibration:
+        first_day = window_start(today, training_curve.DAYS).isoformat()
+        if include_candidates or sport == "NordicSki":
+            rows = activities if include_candidates else [a for a in activities if a["local_date"] >= first_day]
+            offers = speed_candidate_offers(rows, sport, base_curve)
+            if sport == "NordicSki":
+                local_fit = training_curve.fit(base_curve, [g for g in offers if g["day"] >= first_day], tests)
+                tuned = training_curve.apply(base_curve, local_fit)
     from biathlon import speed_zones
     dosing = _dosing_boundary(dosing_curve.describe(prior["curve"], tuned if not model_error else None, tests,
         sport_settings.zone_bounds_bpm, sport_settings.hrmax_bpm, indices, prior["anchors"],
@@ -513,7 +524,7 @@ def speed_view(repository,alias,sport=None,*,duration_s=None,distance_m=None,spe
                     else "CALIBRATED" if tests else "PRELIMINARY" if tuned else "UNAVAILABLE")
     hr_model = ({**predictor.summary(), "speed_role": speed_role,
                  "initial_heuristic": initial_active} if predictor else None)
-    initial_metadata = {"initial_threshold": initial_threshold,
+    initial_metadata = {"training_adjustment": local_fit, "initial_threshold": initial_threshold,
                         "initial_speed_profile": initial_speed_profile.summary(initial_policy),
                         "speed_role": speed_role, "initial_heuristic": initial_active}
     if _capacity_only:
@@ -542,8 +553,12 @@ def speed_view(repository,alias,sport=None,*,duration_s=None,distance_m=None,spe
             except ValueError:pass
         exact=any(math.isclose(t,test["duration_s"],rel_tol=1e-10) for test in tests)
         evidence="MEASURED" if exact else "INTERPOLATED" if window and window[0]<=t<=window[1] else "EXTRAPOLATED" if tests else "ESTIMATED"
+        baseline = base_curve.speed(t)*3.6 if local_fit else None
+        if baseline is not None and v > baseline*(1+1e-10):
+            evidence = "TRAINING_ESTIMATE"
         point_meta=tuned.point_metadata(t) if hasattr(tuned,"point_metadata") else {}
         return {"duration_s":t,"speed_kmh":v,"distance_m":t*v/3.6,"estimated_hr_bpm":hr,
+                **({"base_speed_kmh":baseline} if baseline is not None else {}),
                 "evidence":evidence,"capped":bool(point_meta.get("extrapolation_capped")),
                 "speed_role":speed_role,"initial_heuristic":initial_active,
                 **({"is_estimated": True, "calibration_eligible": False} if initial_active else {}),**meta}
@@ -579,7 +594,7 @@ def speed_view(repository,alias,sport=None,*,duration_s=None,distance_m=None,spe
     metadata=speed_duration.model_metadata(tuned) if tuned else {}
     from biathlon import speed_zones
     direct_cs = speed_duration.critical_speed(tests) if not model_error else {"status":"INCONSISTENT_TESTS","count":len(tests)}
-    standardized_cs = (speed_duration.standardized_critical_speed(tests, tuned)
+    standardized_cs = (speed_duration.standardized_critical_speed(tests, base_curve if local_fit else tuned)
         if tuned and not initial_active else {"status":"UNAVAILABLE","points":[]})
     points=[prediction(math.exp(tuned._x[0]+(tuned._x[-1]-tuned._x[0])*i/180)) for i in range(181)] if tuned else []
     # Include the exact real anchors in the chart as well as its plotting grid.
@@ -597,8 +612,7 @@ def speed_view(repository,alias,sport=None,*,duration_s=None,distance_m=None,spe
         "speed_correction":{"model_version":vflat_version,"config_version":vflat_config},
         "test_window":{"start":start.isoformat(),"end":test_end.isoformat()},
         "historical_calibration": historical_calibration,
-        "candidate_activities": speed_candidate_offers(activities, sport,
-            tuned if include_candidates and not initial_active and not model_error and not historical_calibration else None),
+        "candidate_activities": offers if include_candidates and not initial_active else [],
         "index_window":index_window,"index_freshness":index_freshness,
         "activities":[{"activity_ref":a["activity_ref"],"name":a.get("name") or a["sport"],"day":a.get("local_date"),"sport":a["sport"],"elapsed_s":a.get("elapsed_time_s")} for a in activities],
         "status":model_status,

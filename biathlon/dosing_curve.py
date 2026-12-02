@@ -7,7 +7,7 @@ preserve decreasing speed, increasing distance and C1 continuity. HR/speed bound
 from copy import deepcopy
 import math
 
-from . import hr_speed, preliminary_capacity, speed_duration, speed_zones
+from . import hr_speed, preliminary_capacity, speed_duration, speed_zones, training_curve
 
 VERSION = "dosing-index-test-30-70-v4-normative-cs"
 SELECTION_VERSION = "working-speed-curve-v1"
@@ -65,7 +65,7 @@ def performance_curve(view, tests, prior=None):
         curve, _ = speed_duration.adjusted(
             curve, tests, None, [], tail["corrections"], single_test_tail=True,
             duration_centers=tail["duration_centers"])
-    return curve
+    return training_curve.apply(curve, view.get("training_adjustment"))
 
 
 def from_view(view):

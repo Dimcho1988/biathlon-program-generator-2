@@ -303,3 +303,30 @@ def test_old_ski_transform_anchors_do_not_mix_with_manual_flat_tests():
     assert result["active_test_keys"] == ["0"]
     assert "INCOMPARABLE_MODEL_VERSIONS" in result["warnings"]
     assert repo.rows == before
+
+
+def test_recent_nordic_candidates_reach_prediction_and_planning_once():
+    from apps.api.speed_candidates import VERSION
+    from biathlon import dosing_curve
+    sport = "NordicSki"
+    repo = Repository()
+    repo.test(days=-70, sport=sport, source="MANUAL", speed_kmh=20., duration_s=1050.)
+    for day in (-62, -59, -5, -1, 1):
+        ref = f"training{day}"
+        repo.add(ref, day, sport=sport)
+        repo.activities[-1]["speed_candidate_summary"] = {"version": VERSION, "run_key": ref, "sport":sport,
+            "points":[{"start_s":0, "end_s":1050, "duration_s":1050, "measured_duration_s":1050, "speed_kmh":21.6}]}
+    full = service.speed_view(repo, "ath-test", sport, duration_s=1050, include_candidates=True)
+    compact = service.speed_view(repo, "ath-test", sport, _capacity_only=True)
+    adjustment = full["training_adjustment"]
+    assert adjustment["days"] == 3
+    assert compact["training_adjustment"] == adjustment
+    assert full["prediction"]["evidence"] == "TRAINING_ESTIMATE"
+    assert full["prediction"]["base_speed_kmh"] == pytest.approx(20)
+    assert full["prediction"]["speed_kmh"] == pytest.approx(20*(1+.08*3/13))
+    assert all(p["reference_kmh"] == pytest.approx(20.) for g in full["candidate_activities"] for p in g["points"])
+    working, _, _ = dosing_curve.selected(compact)
+    performance = getattr(working, "test_curve", working)
+    assert performance.speed(1050)*3.6 == pytest.approx(full["prediction"]["speed_kmh"])
+    past = service.historical_speed_inputs(service.speed_view_inputs(repo,"ath-test"), NOW.date())
+    assert service.speed_view(repo,"ath-test",sport,_inputs=past,_capacity_only=True)["training_adjustment"] is None

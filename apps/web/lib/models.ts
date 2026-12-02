@@ -76,11 +76,11 @@ export function parseRecoveryV2(value:unknown):RecoveryV2 {
   }
   return r;
 }
-export type CurveEvidence = "MEASURED"|"INTERPOLATED"|"EXTRAPOLATED"|"ESTIMATED"|"INITIAL_HEURISTIC_ESTIMATE";
+export type CurveEvidence = "TRAINING_ESTIMATE"|"MEASURED"|"INTERPOLATED"|"EXTRAPOLATED"|"ESTIMATED"|"INITIAL_HEURISTIC_ESTIMATE";
 export interface CurveMetadata {speed_role?:SpeedRole;mode:string;absolute_speed_available:boolean;measured_window_s?:[number,number]|null;cap_percent?:number|null;limited_tails?:("SHORT"|"LONG")[];reasons?:string[]}
 export interface PreliminaryCapacity {status:string;anchors:Array<{zone:string;duration_s:number;duration_min_s:number;duration_max_s:number;duration_position:number;duration_source:string;measured_weekly_q:number|null;hr_bpm:number|null;speed_kmh:number|null}>;warnings:string[]}
 export type AccountingPrediction = Omit<Prediction,"duration_s"|"distance_m"|"evidence"> & {duration_s:null;distance_m:null;evidence:"ACCOUNTING_PROFILE_ESTIMATE";capacity_reason:string};
-export interface Prediction {speed_role?:SpeedRole;duration_s:number;speed_kmh:number;distance_m:number;estimated_hr_bpm:number|null;evidence?:CurveEvidence;capped?:boolean;hr_prediction_source?:string|null;hr_prediction_reason?:string|null;zone?:string|null}
+export interface Prediction {base_speed_kmh?:number;speed_role?:SpeedRole;duration_s:number;speed_kmh:number;distance_m:number;estimated_hr_bpm:number|null;evidence?:CurveEvidence;capped?:boolean;hr_prediction_source?:string|null;hr_prediction_reason?:string|null;zone?:string|null}
 export interface DosingModel {
   model_version:string;status:"AVAILABLE"|"UNAVAILABLE";reason?:string|null;
   weights:{index:number;tests:number};weight_basis:string;is_maximal_test:false;use:"METHOD_DOSING";
@@ -109,6 +109,7 @@ export interface SpeedCandidate {
   repeat?:{start_s:number;end_s:number;speed_kmh:number};
 }
 export interface SpeedModel {
+  training_adjustment?:{days:number;window_days:number;point_count:number;base_weight:number}|null;
   candidate_activities?:Array<{activity_ref:string;source_run_key:string;day:string;name:string;points:SpeedCandidate[]}>;
 }
 export interface SpeedModel {boundary_test_keys?:string[];dosing_model?:DosingModel;speed_zones?:SpeedZoneProfile;hr_zone_source?:"MANUAL"|"AUTOMATIC_HRMAX";test_window?:{start:string;end:string};index_window?:{start:string;end:string;days:number;last_activity_date:string|null};hr_model?:HrModel|null;index_admission?:{activities:number;excluded:number;refresh_required:number;used?:number;incompatible?:number};volume_position_basis?:string;schema_version:"speed-model-v1";model_version:string;sport:string;sports:string[];activities:Array<{activity_ref:string;name:string;day:string;sport:string;elapsed_s?:number|null}>;status:"CALIBRATED"|"PRELIMINARY"|"INITIAL_HEURISTIC"|"UNAVAILABLE"|"REFERENCE_ONLY"|"CONFLICTING_TESTS";curve_metadata?:CurveMetadata;functional_profile?:FunctionalProfile;preliminary_capacity?:PreliminaryCapacity;volume_history_basis?:"HR_MEASURED"|"HR_PARTIAL"|"TOTAL_DURATION"|"UNAVAILABLE";total_weekly_minutes?:number|null;calibration_diagnostics?:{residuals?:Array<{duration_s:number;measured_speed_kmh:number;prior_speed_kmh:number;measured_vs_prior_percent:number}>;real_test_anchors_take_precedence?:boolean;prior_shape_used?:boolean;blend_status?:string;blend_reason?:string;model_error?:string};tests:SpeedTest[];active_test_count:number;exploratory_test_count?:number;active_test_keys:string[];points:Prediction[];volume_scope?:"ALL_SPORTS";volume_weekly_min:Record<string,number|null>;history_days:number;zone_corrections:Record<string,number>;correction_applied_fraction:number;critical_speed:{standardized?:StandardizedCS;status:string;count:number;speed_kmh?:number;d_prime_m?:number;distance_rmse_m?:number};prediction:Prediction|AccountingPrediction|null;prediction_error?:string|null;warnings:string[];source_generation_id:string|null;source_revision:number|null;hr_speed_range_kmh:number[]|null}

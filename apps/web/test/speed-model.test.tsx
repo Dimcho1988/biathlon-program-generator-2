@@ -23,6 +23,15 @@ const model:SpeedModel={schema_version:"speed-model-v1",model_version:"test",spo
   prediction:null,warnings:[],source_generation_id:"fixture",source_revision:1,hr_speed_range_kmh:null};
 
 describe("speed test selection and prediction",()=>{
+  it("displays the training-adjusted estimate alongside the original speed",()=>{
+    const value:SpeedModel={...model,status:"CALIBRATED",sport:"NordicSki",
+      training_adjustment:{days:4,window_days:60,point_count:6,base_weight:10},
+      points:model.points.map(p=>({...p,base_speed_kmh:p.speed_kmh/1.02,evidence:"TRAINING_ESTIMATE"}))};
+    const html=renderToStaticMarkup(<SpeedModelPanel model={parseSpeedModel(value)} canEdit={false}/>);
+    expect(html).toContain("4 тренировъчни дни");
+    expect(html).toContain("Базова Vflat");
+    expect(html).toContain("Оценка от тренировъчни отсечки");
+  });
   it("explains excluded stale indices even when there is no HR model",()=>{
     const html=renderToStaticMarkup(<SpeedModelPanel model={{...model,index_freshness:{version:"speed-anchor-freshness-v1-per-band-14d",as_of:"2026-10-29",max_age_days:14,
       excluded_bands:["Z3"],last_observation_date:"2026-10-28",last_current_observation_date:"2026-10-28",bands:{
