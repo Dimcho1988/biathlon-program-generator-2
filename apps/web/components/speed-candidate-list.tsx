@@ -1,12 +1,13 @@
 "use client";
 
+import {SegmentReserve} from "./segment-reserve";
 import Link from "next/link";
 import {useRouter} from "next/navigation";
 import {useState} from "react";
 import {saveModel, type SpeedModel} from "../lib/models";
 import {clockTime, speedNumber} from "../lib/speed-tests";
 
-export function SpeedCandidateList({model, canEdit}: {model: SpeedModel; canEdit: boolean}) {
+export function SpeedCandidateList({model, canEdit, canReport = false, activityRef}: {model: SpeedModel; canEdit: boolean; canReport?: boolean; activityRef?: string}) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
@@ -37,17 +38,19 @@ export function SpeedCandidateList({model, canEdit}: {model: SpeedModel; canEdit
 
   return <section aria-label="Предложения от тренировки">
     <h3>Предложения от тренировки</h3>
-    {groups.map(group => <details key={group.activity_ref}>
+    {groups.map(group => <details key={group.activity_ref} id={`candidate-${group.activity_ref}`} open={group.activity_ref === activityRef || undefined}>
       <summary>{group.day} · {group.name} · {group.points.length} {group.points.length === 1 ? "отсечка" : "отсечки"}</summary>
       <p><Link href={`/activities/${group.activity_ref}`}>Отвори активността</Link></p>
       {group.points.map(p => {
-        const id = [group.source_run_key, p.start_s, p.end_s].join("-");
+        const id = [group.activity_ref, group.source_run_key, p.start_s, p.end_s, p.duration_s].join("-");
         return <div key={id}>
           <p><strong>{clockTime(p.duration_s)} · {speedNumber(p.speed_kmh)} км/ч Vflat</strong><br/>
             {clockTime(p.start_s)}–{clockTime(p.end_s)} от началото · {speedNumber(p.coverage_percent)}% покритие<br/>
             {p.difference_percent >= 0 ? "+" : ""}{speedNumber(p.difference_percent)}% спрямо кривата ({speedNumber(p.reference_kmh)} км/ч)</p>
           {p.status === "OBSERVATION" ? <p>Наблюдение · единично кратко усилие без потвърдено повторение.</p> : <>
             {p.duration_s <= 30 && p.repeat && <p>Второ усилие от {clockTime(p.repeat.start_s)} · {speedNumber(p.repeat.speed_kmh)} км/ч.</p>}
+            {model.sport === "NordicSki" && p.training_representative &&
+              <SegmentReserve key={p.reserve_revision ?? 0} point={p} activity={group.activity_ref} source={group.source_run_key} canReport={canReport} />}
             {canEdit && <button type="button" className="action-button secondary" disabled={busy || confirmed.includes(id)}
               onClick={() => accept(group.activity_ref, group.source_run_key, p.start_s, p.end_s, p.duration_s, id)}>
               {confirmed.includes(id) ? "Записан тест" : "Потвърди максимално усилие при съпоставими условия"}

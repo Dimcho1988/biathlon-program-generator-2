@@ -1,4 +1,4 @@
-"""Local updates to an individual Vflat curve from recent candidate efforts."""
+"""A single weighted log-duration trend of observed deviations from baseline Vflat."""
 from bisect import bisect_right
 import math
 
@@ -6,75 +6,147 @@ import numpy as np
 
 from . import speed_duration
 
-VERSION = "local-training-v1"
+VERSION = "global-training-log-trend-reserve-v4"
 DAYS = 60
 BASE_WEIGHT = 10.
-RADIUS = math.log(1.5)
+TAIL_RATIO = 1.7
+SCAN_DURATIONS = (15, 20, 30, 60, 90, 120, 180, 360, 720, 1200, 1800, 2700, 3600, 5400, 7200)
 
 
-def fit(base, groups, tests):
-    """Limit the influence of nearby eligible efforts to one vote per day."""
-    test_refs = {t.get("activity_ref") for t in tests if t.get("activity_ref")}
-    manual_dates = {t.get("day") for t in tests if t.get("source") == "MANUAL"}
-    by_day = {}
-    for group in groups:
-        day = group["day"]
-        if group["activity_ref"] in test_refs or day in manual_dates:
-            continue
-        for p in group["points"]:
-            if p["status"] != "CANDIDATE":
+def _cluster(group):
+    """Connected half-open recording intervals; touching efforts are separate."""
+    clusters = []
+    end = -1
+    for (start, stop, duration), point in sorted(group.items()):
+        if start >= end:
+            clusters.append({})
+            end = stop
+        else:
+            end = max(end, stop)
+        points = clusters[-1]
+        if duration not in points or point["speed_kmh"] > points[duration]["speed_kmh"]:
+            points[duration] = point
+    return clusters
+
+
+class Evidence:
+    def __init__(self, groups, tests, *, mark_representatives=False):
+        test_refs = {t.get("activity_ref") for t in tests if t.get("activity_ref")}
+        manual_dates = {t.get("day") for t in tests if t.get("source") == "MANUAL"}
+        sessions = {}
+        for group in groups:
+            day, ref = group["day"], group["activity_ref"]
+            if ref in test_refs or day in manual_dates:
                 continue
-            by_time = by_day.setdefault(day, {})
-            t, residual = p["duration_s"], p["speed_kmh"] / p["reference_kmh"] - 1
-            by_time[t] = max(residual, by_time.get(t, -math.inf))
-    if not by_day:
+            for point in group["points"]:
+                if point["status"] == "CANDIDATE":
+                    windows = sessions.setdefault((day, ref), {})
+                    key = (point["start_s"], point["end_s"], point["duration_s"])
+                    if key not in windows or point["speed_kmh"] > windows[key]["speed_kmh"]:
+                        windows[key] = point
+        self.days = sorted({day for day, _ in sessions})
+        day_index = {day: i for i, day in enumerate(self.days)}
+        self.clusters = []
+        self.durations = set()
+        self.point_count = sum(map(len, sessions.values()))
+        self.samples = []
+        anchors = np.log(SCAN_DURATIONS)
+        boundaries = (anchors[:-1]+anchors[1:])/2.
+        for (day, _), windows in sorted(sessions.items()):
+            for points in _cluster(windows):
+                self.clusters.append(points)
+                lengths = sorted(points)
+                x = np.log(lengths)
+                bands = np.searchsorted(boundaries, x)
+                effective_lengths = dict.fromkeys(lengths)
+                for band in np.unique(bands):
+                    indices = np.flatnonzero(bands == band)
+                    best = indices[np.argmin(np.abs(x[indices]-anchors[band]))]
+                    p = points[lengths[best]]
+                    # Select by the recording first. Only the representative
+                    # moves to its estimated same-distance performance.
+                    if mark_representatives:
+                        p["training_representative"] = True
+                    t = p.get("estimated_duration_s", p["duration_s"])
+                    effective_lengths[lengths[best]] = t
+                    speed = p.get("estimated_speed_kmh", p["speed_kmh"])
+                    reference = p.get("estimated_reference_kmh", p["reference_kmh"])
+                    self.samples.append((day_index[day], math.log(t), speed/reference-1))
+                self.durations.update(t if effective is None else effective for t, effective in effective_lengths.items())
+
+    def weighted_representatives(self):
+        days, x, y = np.asarray(self.samples).T
+        days = days.astype(int)
+        w = 1./np.bincount(days)[days]
+        return x, y, w
+
+    def global_line(self):
+        x, y, w = self.weighted_representatives()
+        total = len(self.days)
+        center = (w*x).sum()/total
+        mean = (w*y).sum()/total
+        variance = (w*(x-center)**2).sum()
+        slope = (w*(x-center)*(y-mean)).sum()/variance if variance>1e-10*total else 0.
+        shrink = total/(BASE_WEIGHT+total)
+        return center, mean*shrink, slope*shrink
+
+def fit(base, groups, tests, *, mark_representatives=False):
+    evidence = Evidence(groups, tests, mark_representatives=mark_representatives)
+    if not evidence.days:
         return None
-    samples = [(i, t, residual) for i, day in enumerate(sorted(by_day))
-               for t, residual in sorted(by_day[day].items())]
-    days, durations, residuals = np.asarray(samples).T
-    days = days.astype(int)
-    log_times = np.log(durations)
-    n_days = len(by_day)
-
-    def local(t):
-        x = log_times - math.log(t)
-        kernel = np.maximum(0., 1. - (np.abs(x) / RADIUS)**3)**3
-        total = np.bincount(days, weights=kernel, minlength=n_days)
-        peak = np.zeros(n_days)
-        np.maximum.at(peak, days, kernel)
-        # Multiple nearby points share one day's weight in the local fit.
-        w = kernel * (peak / np.where(total > 0, total, 1.))[days]
-        weight = float(peak.sum())
-        if weight < 1e-10:
-            return 0.
-        mean = float(w @ residuals / weight)
-        inside = w > 1e-10
-        if np.count_nonzero(peak > 1e-10) >= 2 and np.min(x[inside]) < 0 < np.max(x[inside]):
-            center = float(w @ x / weight)
-            variance = float(w @ ((x - center)**2))
-            if variance > 1e-8 * weight:
-                slope = float(w @ ((x-center) * (residuals-mean))) / variance
-                mean = float(np.clip(mean - slope * center, residuals[inside].min(), residuals[inside].max()))
-        return math.log1p(max(0., mean) * weight / (BASE_WEIGHT + weight))
-
-    # The evaluation grid includes observed durations and exact support boundaries.
+    d, D = min(evidence.durations), max(evidence.durations)
+    xmin, xmax = math.log(d), math.log(D)
+    left, right = d/TAIL_RATIO, D*TAIL_RATIO
     lo, hi = base.times[0], base.times[-1]
-    times = set(np.geomspace(lo, hi, 145)) | set(base.times)
-    for t in set(durations):
-        times.update((max(lo, t / 1.5), t, min(hi, t * 1.5)))
-    times = sorted(times)
-    change = [local(t) for t in times]
-    speeds = [base.speed(t) for t in times]
-    # Limit increases in log gain by the baseline's drop in log speed,
-    # and decreases by its rise in log distance. Both inverses stay unique.
-    for i in range(1, len(times)):
-        available = max(0., math.log(speeds[i-1] / speeds[i]))
-        change[i] = min(change[i], change[i-1] + .95 * available)
-    for i in reversed(range(len(times)-1)):
-        available = max(0., math.log(times[i+1]*speeds[i+1] / (times[i]*speeds[i])))
-        change[i] = min(change[i], change[i+1] + .95 * available)
+    times = set(np.geomspace(lo,hi,145)) | set(base.times) | evidence.durations
+    times = sorted(times | {max(lo,left), min(hi,right)})
+    logt = np.log(times)
+    inside = np.clip(logt, xmin, xmax)
+    center, offset, slope = evidence.global_line()
+    residual = np.maximum(0., offset+slope*(inside-center))
+    # Raised-cosine taper in log time, anchored at the actual observed edges.
+    progress = np.minimum(1., np.abs(logt-inside)/math.log(TAIL_RATIO))
+    taper = (1.+np.cos(np.pi*progress))/2.
+    change = np.log1p(residual*taper)
+    change[(np.asarray(times)<=left)|(np.asarray(times)>=right)] = 0.
+    return _result(base, times, change, evidence, d, D, left, right)
+
+
+def _result(base, times, change, evidence, d, D, left_cut, right_cut):
+    speeds = np.array([base.speed(t) for t in times])
+    # Available log gains add over intervals. Limit the standard measured
+    # durations first, then fit intermediate knots between these fixed values.
+    # Otherwise a new nested window could pull down an exact 45-minute result
+    # solely through its neighbouring shape constraint.
+    rising = -.95*np.log(speeds)
+    falling = .95*np.log(np.asarray(times)*speeds)
+    protected = {t for t in SCAN_DURATIONS if t in evidence.durations}
+    protected.update((times[0], times[-1], d, D, left_cut, right_cut))
+    anchors = [i for i,t in enumerate(times) if t in protected]
+
+    def limit(indices):
+        for i,j in zip(indices, indices[1:]):
+            change[j] = min(change[j], change[i]+max(0.,rising[j]-rising[i]))
+        for i,j in zip(indices[-2::-1], indices[:0:-1]):
+            change[i] = min(change[i], change[j]+max(0.,falling[j]-falling[i]))
+
+    change = np.array(change, copy=True)
+    limit(anchors)
+    for endpoint, cutoff in ((d,left_cut),(D,right_cut)):
+        side = np.asarray(times)<endpoint if cutoff<endpoint else np.asarray(times)>endpoint
+        progress = np.minimum(1., np.abs(np.log(np.asarray(times)[side]/endpoint)/math.log(cutoff/endpoint)))
+        taper = (1.+np.cos(np.pi*progress))/2.
+        change[side] = np.log1p(np.expm1(change[times.index(endpoint)])*taper)
+    for left,right in zip(anchors, anchors[1:]):
+        sub = slice(left,right+1)
+        # Keep both endpoints reachable before limiting the interior.
+        floor = np.maximum(change[left]-(falling[sub]-falling[left]),
+                           change[right]-(rising[right]-rising[sub]))
+        change[sub] = np.maximum(change[sub], floor)
+        limit(list(range(left,right+1)))
     return {"version": VERSION, "window_days": DAYS, "base_weight": BASE_WEIGHT,
-            "duration_radius_ratio": 1.5, "days": n_days, "point_count": len(samples),
+            "tail_ratio": TAIL_RATIO,
+            "observed_duration_s": [d, D], "days": len(evidence.days), "point_count": evidence.point_count,
             "knots": [[float(t), c] for t, c in zip(times, change)] if max(change) > 1e-10 else []}
 
 

@@ -41,7 +41,7 @@ function evidenceLabel(point:Prediction|AccountingPrediction,model:SpeedModel){
   return window?(point.duration_s<window[0]||point.duration_s>window[1]?evidenceLabels.EXTRAPOLATED:evidenceLabels.INTERPOLATED):null;
 }
 
-export function SpeedModelPanel({model,canEdit,activityRef,predictionInput="minutes",predictionValue="3",cacheScope}:{model:SpeedModel;cacheScope?:string;canEdit:boolean;activityRef?:string;predictionInput?:string;predictionValue?:string}){
+export function SpeedModelPanel({model,canEdit,canReport=false,activityRef,predictionInput="minutes",predictionValue="3",cacheScope}:{model:SpeedModel;cacheScope?:string;canEdit:boolean;canReport?:boolean;activityRef?:string;predictionInput?:string;predictionValue?:string}){
   const router=useRouter();
   const rawSpeed=isRawMovingSpeed(model);
   const heuristic=model.status==="INITIAL_HEURISTIC";
@@ -90,7 +90,7 @@ export function SpeedModelPanel({model,canEdit,activityRef,predictionInput="minu
       {model.warnings.includes("INCOMPARABLE_INDEX_CONFIGURATION")&&<p role="status">Има несъпоставими резултати след промяна на настройките. Обновете активностите и при нужда запишете тестовете отново. Границите използват работната CS за спорта.</p>}
       {Boolean(model.index_admission?.refresh_required)&&<p role="status">Има активности за преизчисляване с актуалния модел. Отвори <Link href="/">началния екран</Link> → „Обнови данните“ и обнови анализите, за да участват техните индекси в предварителната крива.</p>}
       {staleBands.length>0&&<p role="status">Индексите за {staleBands.map(zone=>zone==="GENERAL"?"общата връзка":zone).join(", ")} са по-стари от {model.index_freshness!.max_age_days} дни и не участват в текущите граници.{lastExcludedIndexDate&&` Последно наблюдение за изключените индекси: ${lastExcludedIndexDate.split("-").reverse().join(".")}.`} За зоните се използва работната CS.</p>}
-      {model.training_adjustment&&<p>Локална корекция по Vflat от {model.training_adjustment.days} тренировъчни дни през последните {model.training_adjustment.window_days} дни. Сивата линия показва базовата крива, а зелената — актуалната оценка.</p>}
+      {model.training_adjustment&&<p>Корекция по тренировъчните Vflat от {model.training_adjustment.days} тренировъчни дни през последните {model.training_adjustment.window_days} дни. Сивата линия показва базовата крива, зелената — актуалната прогноза, а оранжевите точки — потвърдените тестове.</p>}
       {sample&&<figure className="history-chart"><div className="chart-frame" ref={ref}><svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={exploratory?"Пробна скорост според продължителността":"Средна максимална скорост според продължителността"}>
         {chartTicks(0,vmax,5).map(v=><g key={v}><line x1={left} x2={right} y1={y(v)} y2={y(v)} stroke="currentColor" opacity=".12"/><text x={left - 8} y={y(v)+4} textAnchor="end" fill="currentColor" fontSize="12">{n(v)}</text></g>)}
         {points.slice(1).map((p,i)=>{const previous=points[i];const estimated=p.evidence==="EXTRAPOLATED"||p.evidence==="ESTIMATED"||model.status==="PRELIMINARY"||heuristic||(measuredWindow&&(previous.duration_s<measuredWindow[0]||p.duration_s>measuredWindow[1]));return <line key={p.duration_s} x1={x(previous.duration_s)} y1={y(previous.speed_kmh)} x2={x(p.duration_s)} y2={y(p.speed_kmh)} stroke="var(--accent,#41b88c)" strokeWidth="3" strokeDasharray={estimated?"6 4":undefined}/>;})}
@@ -120,7 +120,7 @@ export function SpeedModelPanel({model,canEdit,activityRef,predictionInput="minu
     <SpeedZonesSummary key={`${model.sport}:${model.source_generation_id}:${model.source_revision}`} hrSource={model.hr_zone_source} profile={model.speed_zones} speedRole={model.speed_role} sport={model.sport} generation={model.source_generation_id} revision={model.source_revision}/>
     {model.hr_model && !model.speed_zones?.hr_policy && <HrSpeedZones model={model.hr_model} admission={model.index_admission} indexWindow={model.index_window} indexFreshness={model.index_freshness} zoneSource={model.hr_zone_source} speedRole={model.speed_role}/>}
     <section className="history-section" id="speed-tests"><h2>Максимални тестове и контролни стартове</h2>
-      <SpeedCandidateList model={model} canEdit={canEdit}/>
+      <SpeedCandidateList model={model} canEdit={canEdit} canReport={canReport} activityRef={activityRef}/>
       {canEdit&&<div className="model-controls" role="group" aria-label="Източник на теста">
         <button type="button" className="action-button secondary" aria-pressed={testSource==="ACTIVITY"} onClick={()=>setTestSource("ACTIVITY")}>От записана активност</button>
         <button type="button" className="action-button secondary" aria-pressed={testSource==="MANUAL"} onClick={()=>setTestSource("MANUAL")}>Ръчен тест</button>

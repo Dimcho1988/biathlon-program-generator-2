@@ -254,3 +254,20 @@ it("shows automatic offers with a confirm action only for eligible points and ed
   expect(page("OBSERVATION",true)).toContain("единично кратко усилие");
   expect(page("OBSERVATION",true)).not.toContain("Потвърди максимално усилие");
 });
+
+it("shows the reserve question only to the athlete on selected NordicSki segments and preserves the measurement",()=>{
+  const point={start_s:0,end_s:1220,duration_s:1200,speed_kmh:20,reference_kmh:20,
+    coverage_percent:100,difference_percent:0,status:"CANDIDATE" as const,training_representative:true,reserve_s:30};
+  const page=(sport:string,owner:boolean,representative:boolean)=>renderToStaticMarkup(<SpeedModelPanel
+    model={{...model,sport,candidate_activities:[{activity_ref:ref,day:"2026-12-03",name:"Тренировка",
+      source_run_key:"a".repeat(64),points:[{...point,training_representative:representative}]}]}}
+    canEdit={false} canReport={owner}/>);
+  const athlete=page("NordicSki",true,true);
+  expect(athlete).toContain("С колко секунди по-бързо");
+  expect(athlete).toContain(clockTime(1200));
+  expect(athlete).toContain(clockTime(1170));
+  expect(page("NordicSki",false,true)).toContain("Оценка на състезателя");
+  for(const other of [page("NordicSki",false,true),page("NordicSki",true,false),page("Run",true,true)]) {
+    expect(other).not.toContain("С колко секунди по-бързо");
+  }
+});

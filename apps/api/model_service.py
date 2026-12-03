@@ -22,6 +22,7 @@ from .model_schemas import RecoveryConfigInput, RecoveryHistoryV2, initial_setti
 from .oauth_store import HistoricalGenerationReferenceConflict, PersistentStoreFailure
 from .speed_candidates import offers as speed_candidate_offers
 from .speed_segments import segment_measurement
+from . import segment_reserve
 
 SPEED_TEST_DAYS=90
 RETROSPECTIVE_TEST_DAYS = 14
@@ -321,12 +322,14 @@ def _speed_view_inputs(repository, alias):
         raise HTTPException(409, "Athlete settings are required")
     today = datetime.now(timezone.utc).astimezone(ZoneInfo(settings.timezone)).date()
     calendar = read_calendar(repository, alias, date.min, today) or {"activities": []}
-    entries = [e for e in ModelStore(repository).entries(alias) if e["kind"] == "SPEED_TEST"]
+    model_entries = ModelStore(repository).entries(alias)
+    entries = [e for e in model_entries if e["kind"] == "SPEED_TEST"]
+    reserves = {e["entry_key"]: e for e in model_entries if e["kind"] == "SEGMENT_RESERVE"}
     stored_profile = ManagementStore(repository).profile(alias)
     initial_profile = {"training_experience_years": (stored_profile.get("profile") or {}).get("training_experience_years"),
                        "revision": stored_profile.get("revision", 0)}
     return {"alias": alias, "settings": settings, "today": today, "calendar": calendar,
-            "entries": entries, "history": history_from_calendar(repository, alias, calendar),
+            "entries": entries, "segment_reserves": reserves, "history": history_from_calendar(repository, alias, calendar),
             "initial_profile": initial_profile}
 
 
@@ -451,7 +454,7 @@ def speed_view(repository,alias,sport=None,*,duration_s=None,distance_m=None,spe
             tail_params = {"duration_centers":duration_centers, "corrections":corrections}
     tuned = speed_duration.with_ten_second_tail(tuned)
     base_curve = tuned
-    local_fit = None
+    training_fit = None
     offers = []
     if base_curve is not None and not model_error and not historical_calibration:
         first_day = window_start(today, training_curve.DAYS).isoformat()
@@ -459,8 +462,10 @@ def speed_view(repository,alias,sport=None,*,duration_s=None,distance_m=None,spe
             rows = activities if include_candidates else [a for a in activities if a["local_date"] >= first_day]
             offers = speed_candidate_offers(rows, sport, base_curve)
             if sport == "NordicSki":
-                local_fit = training_curve.fit(base_curve, [g for g in offers if g["day"] >= first_day], tests)
-                tuned = training_curve.apply(base_curve, local_fit)
+                segment_reserve.attach(offers, inputs.get("segment_reserves", {}), base_curve)
+                training_fit = training_curve.fit(base_curve, [g for g in offers if g["day"] >= first_day], tests,
+                                                  mark_representatives=include_candidates)
+                tuned = training_curve.apply(base_curve, training_fit)
     from biathlon import speed_zones
     dosing = _dosing_boundary(dosing_curve.describe(prior["curve"], tuned if not model_error else None, tests,
         sport_settings.zone_bounds_bpm, sport_settings.hrmax_bpm, indices, prior["anchors"],
@@ -524,7 +529,7 @@ def speed_view(repository,alias,sport=None,*,duration_s=None,distance_m=None,spe
                     else "CALIBRATED" if tests else "PRELIMINARY" if tuned else "UNAVAILABLE")
     hr_model = ({**predictor.summary(), "speed_role": speed_role,
                  "initial_heuristic": initial_active} if predictor else None)
-    initial_metadata = {"training_adjustment": local_fit, "initial_threshold": initial_threshold,
+    initial_metadata = {"training_adjustment": training_fit, "initial_threshold": initial_threshold,
                         "initial_speed_profile": initial_speed_profile.summary(initial_policy),
                         "speed_role": speed_role, "initial_heuristic": initial_active}
     if _capacity_only:
@@ -553,7 +558,7 @@ def speed_view(repository,alias,sport=None,*,duration_s=None,distance_m=None,spe
             except ValueError:pass
         exact=any(math.isclose(t,test["duration_s"],rel_tol=1e-10) for test in tests)
         evidence="MEASURED" if exact else "INTERPOLATED" if window and window[0]<=t<=window[1] else "EXTRAPOLATED" if tests else "ESTIMATED"
-        baseline = base_curve.speed(t)*3.6 if local_fit else None
+        baseline = base_curve.speed(t)*3.6 if training_fit else None
         if baseline is not None and v > baseline*(1+1e-10):
             evidence = "TRAINING_ESTIMATE"
         point_meta=tuned.point_metadata(t) if hasattr(tuned,"point_metadata") else {}
@@ -594,7 +599,7 @@ def speed_view(repository,alias,sport=None,*,duration_s=None,distance_m=None,spe
     metadata=speed_duration.model_metadata(tuned) if tuned else {}
     from biathlon import speed_zones
     direct_cs = speed_duration.critical_speed(tests) if not model_error else {"status":"INCONSISTENT_TESTS","count":len(tests)}
-    standardized_cs = (speed_duration.standardized_critical_speed(tests, base_curve if local_fit else tuned)
+    standardized_cs = (speed_duration.standardized_critical_speed(tests, base_curve if training_fit else tuned)
         if tuned and not initial_active else {"status":"UNAVAILABLE","points":[]})
     points=[prediction(math.exp(tuned._x[0]+(tuned._x[-1]-tuned._x[0])*i/180)) for i in range(181)] if tuned else []
     # Include the exact real anchors in the chart as well as its plotting grid.

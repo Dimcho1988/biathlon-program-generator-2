@@ -6,7 +6,7 @@ from typing import Annotated
 from uuid import UUID
 from fastapi import Header, HTTPException, Query
 from ..oauth_store import PersistentStoreFailure
-from .. import model_service
+from .. import model_service, segment_reserve
 from ..model_schemas import RecoveryConfigInput, SpeedTestInput, ManualSpeedTestInput
 from fastapi import APIRouter
 from .. import dependencies
@@ -86,6 +86,20 @@ def speed_model(sport: str | None = None, duration_s: float | None = None,
             initial_history_days=initial_history_days,include_candidates=True)
     except PersistentStoreFailure as exc:
         raise HTTPException(503,"Speed model sources are unavailable") from exc
+
+
+@router.put("/api/v2/athlete/models/segment-reserve")
+def save_segment_reserve(body: segment_reserve.SegmentReserveInput,
+    authorization: Annotated[str | None, Header()] = None,
+    athlete_alias: Annotated[str | None, Header(alias="X-OnFlows-Athlete-Alias")] = None,
+    actor: Annotated[UUID | None, Header(alias="X-OnFlows-Actor-Id")] = None):
+    alias = dependencies.model_alias(authorization, athlete_alias)
+    if actor is None:
+        raise HTTPException(401, "Actor session is required")
+    try:
+        return segment_reserve.save(dependencies.repository(), alias, body, actor)
+    except PersistentStoreFailure as exc:
+        raise HTTPException(503, "Segment reserve could not be saved") from exc
 
 
 @router.put("/api/v2/athlete/models/speed-test")

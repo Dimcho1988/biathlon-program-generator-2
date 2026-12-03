@@ -13,11 +13,11 @@ def model():
 def group(base, i, residual, t=1050):
     ref = base.speed(t)*3.6
     return {"day": f"2026-11-{i:02}", "activity_ref": f"r{i}", "points": [{
-        "duration_s": t, "speed_kmh": ref*(1+residual), "reference_kmh": ref, "status": "CANDIDATE"}]}
+        "start_s": 0, "end_s": t, "duration_s": t, "speed_kmh": ref*(1+residual), "reference_kmh": ref, "status": "CANDIDATE"}]}
 
 
 @pytest.mark.parametrize("days", [1, 2, 10])
-def test_local_weights_and_independent_days(days):
+def test_base_and_independent_day_weights(days):
     base = model()
     groups = [group(base, i+1, .08) for i in range(days)]
     r = training_curve.fit(base, groups + groups[:1], [])
@@ -37,7 +37,7 @@ def test_confirmation_short_observations_and_ordinary_training():
     assert training_curve.apply(base,r) is base
 
 
-def test_local_trends_preserve_speed_distance_order_and_inverse():
+def test_global_trend_preserves_speed_distance_order_and_inverse():
     base = model()
     groups = [group(base,i+1,e,t) for i,(t,e) in enumerate([(30,1.5),(150,.01),(720,.4),(900,-.04),(1050,.09),(1400,.8)])]
     v = training_curve.apply(base, training_curve.fit(base,groups,[]))
@@ -48,3 +48,110 @@ def test_local_trends_preserve_speed_distance_order_and_inverse():
         assert -1 < v.log_slope(t) < 0
         assert math.isclose(v.inverse(v.speed(t)), t, rel_tol=1e-8)
         assert math.isclose(v.inverse(v.distance(t),distance=True),t,rel_tol=1e-8)
+
+
+def effort(b, t, r, start=0):
+    v = b.speed(t)*3.6
+    return {"start_s":start, "end_s":start+t, "duration_s":t, "speed_kmh":v*(1+r),
+            "reference_kmh":v, "status":"CANDIDATE"}
+
+
+def test_exact_nested_windows_cannot_shift_45_minutes_even_after_shape_limit():
+    base = model()
+    original = [group(base,1,.08,2700),group(base,2,.09,720),group(base,3,.04,3600)]
+    extra = {**original[0], "points":[*original[0]["points"],effort(base,2580,.24),effort(base,2640,-.045)]}
+    v = training_curve.fit(base,original,[])
+    for g in ([extra,*original[1:]], [*original[1:],extra,extra]):
+        updated = training_curve.fit(base,g,[])
+        evidence = training_curve.Evidence(g,[])
+        assert np.allclose(evidence.global_line(),training_curve.Evidence(original,[]).global_line())
+        assert training_curve.apply(base,updated).speed(2700) == pytest.approx(training_curve.apply(base,v).speed(2700))
+
+
+def test_distinct_sessions_and_overlapping_groups_share_one_day():
+    b=model()
+    points=[effort(b,1200,.08),effort(b,2700,.07),effort(b,1200,.03,start=3000)]
+    g=group(b,1,.08)
+    g["points"]=points
+    e=training_curve.Evidence([g,g,{**g,"activity_ref":"another"}],[])
+    x,_,w=e.weighted_representatives()
+    assert len(e.clusters)==4 and e.point_count==6
+    assert w.sum()==pytest.approx(1.)
+    assert sorted(np.round(np.exp(x)))==[1200,1200,1200,1200,2700,2700]
+
+
+
+def test_symmetric_log_taper_with_positive_edges_and_zero_outside():
+    b=model()
+    # Both cutoffs are inside this test curve's domain.
+    g=[group(b,i+1,.04,t) for i,t in enumerate([120,120,1800,1800])]
+    c=training_curve.apply(b,training_curve.fit(b,g,[]))
+    gain=lambda t: c.speed(t)/b.speed(t)-1.
+    for d,sign in [(120,-1),(1800,1)]:
+        path=[gain(d*1.7**(sign*p)) for p in np.linspace(0,1,65)]
+        assert path[0]>0 and path[-1]==pytest.approx(0,abs=1e-13)
+        assert np.all(np.diff(path)<=1e-12)
+        assert path[32] == pytest.approx(path[0]*.5,abs=2e-4)
+        assert gain(d*1.71**sign)==pytest.approx(0,abs=1e-14)
+    grid=np.geomspace(10,30000,2049)
+    assert np.all(np.diff([c.speed(t) for t in grid])<0)
+    assert np.all(np.diff([c.distance(t) for t in grid])>0)
+
+
+@pytest.mark.parametrize("pairs", [[(720,21)],[(180,24),(1200,20)],[(180,24),(720,21),(1200,20)]])
+def test_existing_calibration_and_anchors_are_preserved(pairs):
+    tests=[{"duration_s":t,"speed_kmh":v,"source":"MANUAL","day":"2026-09-10"} for t,v in pairs]
+    b=speed_duration.with_ten_second_tail(speed_duration.calibrated(tests))
+    samples=np.geomspace(10,43516,200)
+    before=[b.speed(t) for t in samples]
+    c=training_curve.apply(b,training_curve.fit(b,[group(b,1,.08,720)],tests))
+    assert np.array_equal(before,[b.speed(t) for t in samples])
+    assert [b.speed(t)*3.6 for t,v in pairs]==pytest.approx([v for t,v in pairs])
+    assert c.speed(720)>b.speed(720) and c.speed(3000)==b.speed(3000)
+
+
+def test_inside_range_uses_only_one_line_independent_of_local_density():
+    b=model()
+    groups=[group(b,i+1,r,t) for i,(r,t) in enumerate([(0.03,120),(0.06,500),(.01,900),(.04,2700)])]
+    evidence=training_curve.Evidence(groups,[])
+    center, offset, slope=evidence.global_line()
+    c=training_curve.apply(b,training_curve.fit(b,groups,[]))
+    for t in (120,500,900,2700):
+        expected=max(0.,offset+slope*(math.log(t)-center))
+        assert c.speed(t)/b.speed(t)-1 == pytest.approx(expected)
+
+
+def test_reported_reserve_replaces_only_the_selected_observation_at_equal_distance():
+    from apps.api import segment_reserve
+    b = model()
+    g = group(b, 1, .02, 1200)
+    p = g["points"][0]
+    p["end_s"] = 1260  # downhill seconds excluded from the effort
+    g["source_run_key"] = "run"
+    entry_key = segment_reserve.key(g["activity_ref"], p)
+    entries = {entry_key: {"revision": 2, "payload": {"source_run_key": "run", "reserve_s": 30}}}
+    measured_speed = p["speed_kmh"]
+    segment_reserve.attach([g], entries, b)
+    assert p["estimated_duration_s"] == 1170 and p["duration_s"] == 1200
+    assert p["estimated_speed_kmh"] * 1170 == pytest.approx(measured_speed * 1200)
+    assert p["speed_kmh"] == measured_speed and p["reserve_revision"] == 2
+    r = training_curve.fit(b, [g, g], [], mark_representatives=True)
+    assert p["training_representative"] and r["observed_duration_s"] == [1170, 1170]
+    assert r["point_count"] == 1 and r["days"] == 1
+    expected = (measured_speed * 1200 / 1170 / (b.speed(1170)*3.6)-1)/11
+    c = training_curve.apply(b,r)
+    assert c.speed(1170)/b.speed(1170) == pytest.approx(1+expected)
+
+
+@pytest.mark.parametrize("seconds,run,expected", [(0,"new",0),(None,"new",None),(40,"old",None)])
+def test_reserve_zero_cleared_and_stale_sources(seconds,run,expected):
+    from apps.api import segment_reserve
+    b = model()
+    g = group(b,1,.04,2700)
+    g["source_run_key"] = "new"
+    p = g["points"][0]
+    entries = {segment_reserve.key(g["activity_ref"],p): {"revision": 3, "payload": {"source_run_key": run, "reserve_s": seconds}}}
+    segment_reserve.attach([g],entries,b)
+    assert p.get("reserve_s") == expected and p["reserve_revision"] == 3
+    c = training_curve.apply(b,training_curve.fit(b,[g],[]))
+    assert c.speed(2700)/b.speed(2700) == pytest.approx(1+.04/11)

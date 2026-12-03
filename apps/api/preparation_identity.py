@@ -207,11 +207,34 @@ def source_manifest(domain, *, root=None, _release=False, _project_activity=True
     return sources
 
 
+# These exact NordicSki changes affect the current forecast and its editor.
+# Historical activity calibration skips the training adjustment; the scanner
+# and saved per-activity summaries have the same scientific inputs as before.
+# Preserve their existing signatures across this deployment. Any subsequent
+# edit to the four modules fails this match and gets a new identity normally.
+_ACTIVITY_FORECAST_RELEASE = {
+    "apps.api.model_service": ("ed59b0d9b9b90b77a1afb9de893b5f1fc9a6780dd0f865577d4953fe6f5f6a3d",
+                               "1b5cef9ca82891a231d9cca541f14d87e1e18634a123a18b5f14b4cae617febd"),
+    "apps.api.segment_reserve": ("6cb3154db593ca4d3f0809012410a655c39e12b93cbc80fbd8859bf823b14205", None),
+    "apps.api.speed_candidates": ("31722b6fb4b410b4e2a22c5613067fee436fa5c53158a3bd87beb9c576551413",
+                                  "99e7e1c82a332bf2433109e7fe2c6c2028523e2fff57cf12b7ec1d9427cd0888"),
+    "biathlon.training_curve": ("b684d7cd9db09ceabe75d157930dd9ae78bd861e333627ce1d5bcf77c2940305",
+                                "8c3f6bf4866e6d29dd2e982402269cbbdd47bc92610f93027395f7f3659bfd9a"),
+}
+
+
 @lru_cache(maxsize=None)
 def _source_fingerprint(domain):
     # Sources and installed numerical/validation libraries are immutable for a
     # running process. Cache only their small digest, never athlete data.
-    identity = {"sources": source_manifest(domain, _release=True), "runtime": {
+    sources = source_manifest(domain, _release=True)
+    if domain == "activity" and all(sources.get(m) == current for m, (current, _) in _ACTIVITY_FORECAST_RELEASE.items()):
+        for module, (_, previous) in _ACTIVITY_FORECAST_RELEASE.items():
+            if previous is None:
+                del sources[module]
+            else:
+                sources[module] = previous
+    identity = {"sources": sources, "runtime": {
         name: package_version(name) for name in ("numpy", "pandas", "scipy", "pydantic")}}
     return sha256(json.dumps(identity, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 

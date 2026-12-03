@@ -5,12 +5,12 @@ import math
 
 import numpy as np
 
+from biathlon.training_curve import SCAN_DURATIONS as DURATIONS
 from vflat_b65.sports import is_nordic, supports_speed_load
 from .device_laps import catalog_laps
 from .speed_segments import finite
 
 VERSION = "speed-candidates-v1"
-DURATIONS = (15, 20, 30, 60, 90, 120, 180, 360, 720, 1200, 1800, 2700, 3600, 5400, 7200)
 MAX_ELAPSED = 216316  # Same bounded selection domain as the speed test editor.
 
 
@@ -176,8 +176,14 @@ def offers(activities, sport, curve):
                             "reference_kmh": ref, "difference_percent": 100*(p["speed_kmh"]/ref-1),
                             "coverage_percent": 100*p["measured_duration_s"]/t})
         kept = []
+        seen = set()
         for p in sorted(options, key=lambda x: (x["status"] == "CANDIDATE", x["difference_percent"]), reverse=True):
-            if all(p["end_s"] <= q["start_s"] or q["end_s"] <= p["start_s"] for q in kept):
+            if sport == "NordicSki":
+                key = (p["start_s"], p["end_s"], p["duration_s"])
+                if key not in seen:
+                    kept.append(p)
+                    seen.add(key)
+            elif all(p["end_s"] <= q["start_s"] or q["end_s"] <= p["start_s"] for q in kept):
                 kept.append(p)
         if kept:
             output.append({"activity_ref": row["activity_ref"], "name": row.get("name") or sport,

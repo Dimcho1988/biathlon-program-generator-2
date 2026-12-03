@@ -9,14 +9,14 @@ export async function POST(request:Request){
     if(!isSameOrigin(request))return NextResponse.json({error:"Невалиден източник."},{status:403});
     const access=await currentAuthorizedAthlete();
     if(!access)return NextResponse.json({error:"Влезте в профила си."},{status:401});
-    if(!access.canEditPlan||!access.canViewRecovery)return NextResponse.json({error:"Нямате право да променяте модела на този спортист."},{status:403});
     if(Number(request.headers.get("content-length")||0)>20000)return NextResponse.json({error:"Твърде голяма заявка."},{status:413});
     const text=await request.text();
     if(new TextEncoder().encode(text).length>20000)return NextResponse.json({error:"Твърде голяма заявка."},{status:413});
     let input;
     try{input=JSON.parse(text);}catch{return NextResponse.json({error:"Невалидни настройки."},{status:422});}
     const {kind,payload}=input||{};
-    if(!["recovery","speed-test","speed-test-manual"].includes(kind)||!payload||typeof payload!=="object")return NextResponse.json({error:"Невалидни настройки."},{status:422});
+    if(!access.canViewRecovery || (kind==="segment-reserve" ? !access.isOwner : !access.canEditPlan))return NextResponse.json({error:"Нямате право да записвате тези данни за този спортист."},{status:403});
+    if(!["recovery","speed-test","speed-test-manual","segment-reserve"].includes(kind)||!payload||typeof payload!=="object")return NextResponse.json({error:"Невалидни настройки."},{status:422});
     const base=process.env.ONFLOWS_API_BASE_URL,token=process.env.ONFLOWS_SERVICE_TOKEN;
     if(!base||!token||!access.actorUserId)throw new Error("Missing configuration");
     await waitForApi(base);
@@ -26,7 +26,7 @@ export async function POST(request:Request){
     if(!result.ok){
       const body=await result.json().catch(()=>null);
       const error=kind.startsWith("speed-test")&&[404,409,422].includes(result.status)?speedTestError(body?.detail):result.status===409?"Данните са променени. Презаредете.":result.status===422?"Проверете стойностите на настройките.":"Записването временно не е достъпно.";
-      return NextResponse.json({error},{status:[404,409,422].includes(result.status)?result.status:503});
+      return NextResponse.json({error},{status:[403,404,409,422].includes(result.status)?result.status:503});
     }
     return NextResponse.json(await result.json());
   }catch{return NextResponse.json({error:"Неуспешен запис. Въведеното остава във формата."},{status:503});}

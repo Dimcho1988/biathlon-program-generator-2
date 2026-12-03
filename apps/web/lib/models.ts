@@ -104,6 +104,7 @@ export interface FunctionalProfile {
   training_context:{source:string;unit?:"EQUIVALENT_MINUTES";zones:Array<{zone:string;weekly_minutes:number|null;share_percent:number|null}>;interpretation:"ASSOCIATION_ONLY";hypotheses:string[]};warnings:string[];
 }
 export interface SpeedCandidate {
+  training_representative?:boolean; reserve_revision?:number; reserve_s?:number;
   start_s:number; end_s:number; duration_s:number; speed_kmh:number; reference_kmh:number;
   difference_percent:number; coverage_percent:number; status:"CANDIDATE"|"OBSERVATION";
   repeat?:{start_s:number;end_s:number;speed_kmh:number};
@@ -181,7 +182,7 @@ export function parseSpeedModel(value:unknown):SpeedModel {
   return r;
 }
 
-export async function saveModel(kind:"recovery"|"speed-test"|"speed-test-manual",payload:unknown){
+export async function saveModel(kind:"recovery"|"speed-test"|"speed-test-manual"|"segment-reserve",payload:unknown){
   const result=await fetch("/api/athlete/models",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({kind,payload})});
   const body=await result.json();
   if(!result.ok)throw new Error(body.error||"Записването не завърши.");

@@ -85,3 +85,41 @@ def test_repeated_equal_speed_ties_are_stable_and_no_cross_sport_comparison():
     p = selected(a,20)
     assert (p["start_s"],p["repeat"]["start_s"]) == (0,30)
     assert offers([a], "NordicSki", SimpleNamespace(speed=lambda _: 1)) == []
+
+
+def test_nested_offers_only_expand_for_nordicski_and_keep_quality_gate():
+    curve = SimpleNamespace(speed=lambda sec: 20/3.6)
+    points = [{"duration_s":t, "start_s":0, "end_s":t, "speed_kmh":v,
+               "measured_duration_s":t} for t,v in ((1200,22),(2700,20.5),(2700,20.5),(3600,18.9))]
+    from apps.api.speed_candidates import VERSION
+    for sport, expected in (("NordicSki",[1200,2700]),("RollerSki",[1200]),("Run",[1200])):
+        row={"sport":sport,"activity_ref":"one","local_date":"2026-12-03","latest_shadow_run_key":"active",
+             "speed_candidate_summary":{"run_key":"active","version":VERSION,"sport":sport,"points":points}}
+        result=offers([row],sport,curve)
+        assert sorted(p["duration_s"] for p in result[0]["points"])==expected
+
+
+def test_reserve_write_requires_current_selected_segment_and_valid_time(monkeypatch):
+    from fastapi import HTTPException
+    from pydantic import ValidationError
+    from apps.api import model_service, segment_reserve
+    p = {"start_s": 0, "end_s": 2720, "duration_s": 2700, "speed_kmh": 20}
+    ref, source = "act_"+"a"*32, "b"*64
+    args = dict(activity_ref=ref,start_s=0,end_s=2720,duration_s=2700,expected_source_run_key=source,expected_revision=0)
+    with pytest.raises(ValidationError):
+        segment_reserve.SegmentReserveInput(**args,reserve_s=2691)
+    groups = [{"activity_ref":ref,"source_run_key":source,"points":[p]}]
+    monkeypatch.setattr(model_service,"speed_view",lambda *a, **k: {"candidate_activities":groups})
+    body=segment_reserve.SegmentReserveInput(**args,reserve_s=90)
+    with pytest.raises(HTTPException) as exc:
+        segment_reserve.save(None,"alias",body,"actor")
+    assert exc.value.status_code == 409
+    p["training_representative"] = True
+    requests = []
+    def write(method, path, *, json):
+        requests.append(json)
+        return {"saved":True,"revision":1}
+    repository = SimpleNamespace(_json=lambda result:result, _request=write)
+    assert segment_reserve.save(repository,"alias",body,"actor")["revision"] == 1
+    assert requests[0]["p_payload"]["measured_speed_kmh"] == 20
+    assert requests[0]["p_payload"]["reserve_s"] == 90
