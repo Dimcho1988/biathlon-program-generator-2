@@ -799,7 +799,7 @@ class OpenAIAssistantProvider:
         user_text = str(messages[-1].get("content", "")).lower() if messages else ""
         wants_menu = re.search(r"меню|\bям\b|хранителен режим", user_text)
         ready_targets = nutrition_turn and any(isinstance((row.get("targets") or {}).get("kcal"), (int, float))
-                            for item in results if item.get("query_kind") == "energy"
+                            for item in results if item.get("query_kind") == "energy" and isinstance(item.get("data"), dict)
                             for row in (item.get("data") or {}).get("days", []))
         menu_answer = bool(wants_menu and ready_targets
                            and not re.search(r"без меню|не (?:искам|включвай) меню", user_text))
@@ -966,7 +966,8 @@ class OpenAIAssistantProvider:
             except Exception:
                 raise AssistantProviderError("budget_unavailable") from None
             with timed_stage("assistant_parse"):
-                reply = self._parse(result, menu_answer=menu_answer)
+                message_schema = payload["tools"][0]["parameters"]["properties"]["message"]
+                reply = self._parse(result, menu_answer=message_schema.get("type") == "object")
             if context.get("final_answer_only") is True and (reply["query"] is not None or reply["command"] is not None):
                 raise AssistantProviderError("invalid_response")
             if context.get("read_only_turn") is True and reply["command"] is not None:
