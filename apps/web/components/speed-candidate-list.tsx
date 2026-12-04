@@ -7,14 +7,22 @@ import {useState} from "react";
 import {saveModel, type SpeedModel} from "../lib/models";
 import {clockTime, speedNumber} from "../lib/speed-tests";
 
-export function SpeedCandidateList({model, canEdit, canReport = false, activityRef}: {model: SpeedModel; canEdit: boolean; canReport?: boolean; activityRef?: string}) {
+const cappedSports = new Set([
+  "nordicski", "crosscountryski", "crosscountryskiing", "rollerski", "rollerskiing",
+  "run", "running", "trailrun", "trailrunning", "virtualrun", "trackrun", "trackrunning",
+  "roadrun", "roadrunning", "crosscountryrun", "crosscountryrunning", "treadmillrun",
+  "treadmillrunning", "jogging",
+]);
+
+export function SpeedCandidateList({model, canEdit, canReport = false, activityRef}: {model: Pick<SpeedModel, "sport" | "tests" | "candidate_activities">; canEdit: boolean; canReport?: boolean; activityRef?: string}) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [confirmed, setConfirmed] = useState<string[]>([]);
+  const capped = cappedSports.has(model.sport.toLowerCase().replace(/[^a-z0-9]/g, ""));
   const groups = (model.candidate_activities ?? []).map(group => ({
     ...group,
-    points: group.points.filter(p => !model.tests.some(t => t.payload.activity_ref === group.activity_ref
+    points: group.points.filter(p => (!capped || p.training_representative === true) && !model.tests.some(t => t.payload.activity_ref === group.activity_ref
       && t.payload.start_s === p.start_s && t.payload.duration_s === p.duration_s)),
   })).filter(group => group.points.length);
   if (!groups.length && !message) return null;
@@ -38,6 +46,7 @@ export function SpeedCandidateList({model, canEdit, canReport = false, activityR
 
   return <section aria-label="Предложения от тренировки">
     <h3>Предложения от тренировки</h3>
+    {capped && <p>Показани са само отсечките, избрани за регресията: до 3 на активност.</p>}
     {groups.map(group => <details key={group.activity_ref} id={`candidate-${group.activity_ref}`} open={group.activity_ref === activityRef || undefined}>
       <summary>{group.day} · {group.name} · {group.points.length} {group.points.length === 1 ? "отсечка" : "отсечки"}</summary>
       <p><Link href={`/activities/${group.activity_ref}`}>Отвори активността</Link></p>

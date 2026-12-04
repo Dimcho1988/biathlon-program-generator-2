@@ -1,3 +1,5 @@
+import { Suspense } from "react";
+import { ReservePromptNotice } from "../../components/reserve-prompt-notice";
 import {currentAuthorizedAthlete} from "../../lib/account-access";
 import {speedLoadCacheScope} from "../../lib/speed-load-scope";
 import {getSpeedModel} from "../../lib/api";
@@ -20,5 +22,7 @@ export default async function SpeedPage({searchParams}:{searchParams:Promise<{sp
     model=await getSpeedModel(access.athleteAlias,query);
     if(invalid)model={...model,prediction_error:"INVALID_PREDICTION_INPUT"};
   }catch(error){return <ErrorState message={error instanceof Error?error.message:"Скоростният модел временно не е достъпен."} retryAvailable retryHref="/speed"/>;}
-  return <main className="activities-page speed-page"><h1>Скорост, пулс и продължителност</h1><p>{access.displayName}</p><SpeedModelPanel cacheScope={speedLoadCacheScope(access)} key={`${access.athleteAlias}:${model.sport}`} model={model} canEdit={access.canEditPlan} canReport={access.isOwner} activityRef={q.activity_ref} predictionInput={predictionInput} predictionValue={q.value??"3"}/></main>;
+  return <main className="activities-page speed-page"><h1>Скорост, пулс и продължителност</h1><p>{access.displayName}</p>{access.isOwner && access.actorUserId && !q.activity_ref &&
+    <Suspense fallback={null}><ReservePromptNotice alias={access.athleteAlias} actor={access.actorUserId} sport={model.sport}/></Suspense>}
+    <SpeedModelPanel cacheScope={speedLoadCacheScope(access)} key={`${access.athleteAlias}:${model.sport}`} model={model} canEdit={access.canEditPlan} canReport={access.isOwner} activityRef={q.activity_ref} predictionInput={predictionInput} predictionValue={q.value??"3"}/></main>;
 }
