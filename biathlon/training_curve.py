@@ -137,7 +137,8 @@ def fit(base, groups, tests, *, mark_representatives=False):
     taper = (1.+np.cos(np.pi*progress))/2.
     change = np.log1p(residual*taper)
     change[(np.asarray(times)<=left)|(np.asarray(times)>=right)] = 0.
-    return _result(base, times, change, evidence, d, D, left, right)
+    result = _result(base, times, change, evidence, d, D, left, right)
+    return {**result, "log_residual_slope": float(slope)}
 
 
 def _result(base, times, change, evidence, d, D, left_cut, right_cut):
@@ -225,3 +226,120 @@ def apply(base, result):
     if base is None or not result or not result.get("knots"):
         return base
     return Curve(speed_duration.with_ten_second_tail(base), result)
+
+
+EXTRAPOLATION_CORRIDOR = .05
+
+
+class _BoundedTail:
+    """Continue the signed residual trend in log time with smooth saturation."""
+    def __init__(self, ideal, edge, edge_speed, slope):
+        self.ideal, self.edge, self.slope = ideal, edge, slope
+        self.at_edge = edge_speed / ideal.speed(edge) - 1.
+
+    def evaluate(self, t):
+        displacement = self.slope * math.log(t / self.edge)
+        direction = 1. if displacement >= 0. else -1.
+        room = EXTRAPOLATION_CORRIDOR - direction * self.at_edge
+        if room <= 1e-14:
+            return self.at_edge, 0., True
+        z = abs(displacement) / room
+        if z <= .8:
+            return self.at_edge + displacement, self.slope, False
+        u = min(1., (z - .8) / .4)
+        return self.at_edge + direction * room * (.8 + .4 * (u - u*u/2.)), self.slope * (1.-u), u == 1.
+
+    def speed(self, t):
+        return self.ideal.speed(t) * (1. + self.evaluate(t)[0])
+
+    def log_slope(self, t):
+        relative, slope, _ = self.evaluate(t)
+        return self.ideal.log_slope(t) + slope / (1. + relative)
+
+
+class BoundedExtrapolation:
+    def __init__(self, fitted, left_edge, right_edge, tails):
+        self.fitted, self.left_edge, self.right_edge, self.tails = fitted, left_edge, right_edge, tails
+        self.times, self._x = fitted.times, fitted._x
+        self.speeds = tuple(self.speed(t) for t in self.times)
+        self.model_version = fitted.model_version + "+signed-log-tail-5pct-v1"
+
+    def __getattr__(self, name):
+        return getattr(self.fitted, name)
+
+    def tail(self, t):
+        return self.tails.get("short" if t < self.left_edge else "long" if t > self.right_edge else "")
+
+    def speed(self, t):
+        # Validate against the same duration domain as the fitted curve.
+        t = speed_duration.positive(t)
+        tail = self.tail(t)
+        return tail.speed(t) if tail else self.fitted.speed(t)
+
+    def distance(self, t):
+        return t * self.speed(t)
+
+    def log_slope(self, t):
+        tail = self.tail(t)
+        return tail.log_slope(t) if tail else self.fitted.log_slope(t)
+
+    def inverse(self, value, *, distance=False):
+        return speed_duration.Curve.inverse(self, value, distance=distance)
+
+    def point_metadata(self, t):
+        metadata = self.fitted.point_metadata(t) if hasattr(self.fitted, "point_metadata") else {}
+        tail = self.tail(t)
+        if not tail:
+            return metadata
+        return {**metadata, "regression_tail": True, "extrapolation_capped": tail.evaluate(t)[2]}
+
+
+def extrapolate(fitted, result, tests):
+    """Only replace tails for which the tested corridor is continuous and invertible.
+
+    A side with no supported anchor or an incompatible boundary keeps its previous
+    forecast; do not move the in-support fit, invent anchors, or hide the fallback.
+    """
+    if not result or "log_residual_slope" not in result:
+        return fitted, None
+    low, high = fitted.times[0], fitted.times[-1]
+    d, D = result["observed_duration_s"]
+    slope = result["log_residual_slope"]
+    anchors = [test for test in tests if test.get("maximal") is True
+               and test.get("test_mode") != "EXPLORATORY"]
+    tails, states = {}, {}
+    for side, edge, end in (("short", d, low), ("long", D, high)):
+        if edge <= low and side == "short" or edge >= high and side == "long":
+            states[side] = "NO_RANGE"
+            continue
+        if not anchors:
+            states[side] = "NO_CONFIRMED_ANCHOR"
+            continue
+        anchor = min(anchors, key=lambda test: abs(math.log(test["duration_s"] / edge)))
+        ideal = speed_duration.with_ten_second_tail(speed_duration.calibrated([anchor]))
+        if not ideal.times[0] <= min(edge, end) or not max(edge, end) <= ideal.times[-1]:
+            states[side] = "OUTSIDE_REFERENCE_DOMAIN"
+            continue
+        tail = _BoundedTail(ideal, edge, fitted.speed(edge), slope)
+        if abs(tail.at_edge) > EXTRAPOLATION_CORRIDOR + 1e-12:
+            states[side] = "JOIN_OUTSIDE_CORRIDOR"
+            continue
+        # The normative log slopes are piecewise affine; extrema are among the
+        # Hermite transition/plateau slopes. The continuation's contribution is
+        # between zero and slope / (1-corridor), so this proves invertibility.
+        scaled = ideal.base if isinstance(ideal, speed_duration.TenSecondTail) else ideal
+        standard_slopes = [v for _, plateau, left, right in scaled.prior._pieces for v in (plateau, left, right)]
+        bound = slope / (1. - EXTRAPOLATION_CORRIDOR)
+        if min(standard_slopes)+min(0.,bound) <= -1. or max(standard_slopes)+max(0.,bound) >= 0.:
+            states[side] = "SHAPE_CONSTRAINT"
+            continue
+        if any((test["duration_s"] < edge if side == "short" else test["duration_s"] > edge)
+               and not math.isclose(tail.speed(test["duration_s"]), fitted.speed(test["duration_s"]), rel_tol=1e-10)
+               for test in tests):
+            states[side] = "PRESERVE_TEST"
+            continue
+        states[side] = "BOUNDED_LOG_EXTRAPOLATION"
+        tails[side] = tail
+    return (BoundedExtrapolation(fitted,d,D,tails) if tails else fitted), {
+        "corridor_fraction": EXTRAPOLATION_CORRIDOR, **states,
+    }

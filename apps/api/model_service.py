@@ -467,6 +467,9 @@ def speed_view(repository,alias,sport=None,*,duration_s=None,distance_m=None,spe
                 training_fit = training_curve.fit(base_curve, [g for g in offers if g["day"] >= first_day], tests,
                                                   mark_representatives=include_candidates)
                 tuned = training_curve.apply(base_curve, training_fit)
+                tuned, extrapolation = training_curve.extrapolate(tuned, training_fit, tests)
+                if extrapolation:
+                    training_fit = {**training_fit, "extrapolation": extrapolation}
     if _reserve_only:
         return {"candidate_activities": offers, "training_adjustment": training_fit}
     from biathlon import speed_zones
@@ -565,6 +568,8 @@ def speed_view(repository,alias,sport=None,*,duration_s=None,distance_m=None,spe
         if baseline is not None and v > baseline*(1+1e-10):
             evidence = "TRAINING_ESTIMATE"
         point_meta=tuned.point_metadata(t) if hasattr(tuned,"point_metadata") else {}
+        if point_meta.get("regression_tail"):
+            evidence = "EXTRAPOLATED"
         return {"duration_s":t,"speed_kmh":v,"distance_m":t*v/3.6,"estimated_hr_bpm":hr,
                 **({"base_speed_kmh":baseline} if baseline is not None else {}),
                 "evidence":evidence,"capped":bool(point_meta.get("extrapolation_capped")),
