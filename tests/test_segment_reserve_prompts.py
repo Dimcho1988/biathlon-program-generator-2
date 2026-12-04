@@ -74,3 +74,26 @@ def test_save_for_same_sport_and_skip_uses_separate_key(sport):
     assert view.call_args.args[2] == sport
     assert submitted["p_payload"]["sport"] == sport
     assert submitted["p_key"] == segment_reserve.skip_key(ref)
+
+
+
+def test_owner_reads_reserve_card_back_from_prepared_dashboard():
+    from apps.api import prepared_models
+    from apps.api.schemas import AthleteSnapshot
+
+    alias = "ath-owner"
+    expected = {**card(), "sport": "NordicSki", "day": "2026-12-04", "name": "Ski"}
+    invalid = {**expected, "points": [point(30)] * 4}
+    value = {"generation_id": "g1", "revision": 5, "snapshot_payload": {},
+             "segment_reserve_prompts": [expected, invalid]}
+    identity = SimpleNamespace(athlete_id=alias)
+    repo = SimpleNamespace(_json=lambda result: result, _request=lambda *args: [{"is_owner": True}],
+                           dashboard_preparation=lambda *args, **kwargs: {"ready": True, "envelope": value})
+    with patch.object(AthleteSnapshot, "model_validate",
+                      return_value=SimpleNamespace(training_status=identity, load_history=identity)), \
+            patch.object(prepared_models, "model_key", return_value="staged-key"), \
+            patch.object(model_service.ModelStore, "entries", return_value=[]):
+        prompts = segment_reserve.dashboard_prompts(repo, alias, "owner")
+    assert len(prompts) == 1
+    assert prompts[0]["activity_ref"] == expected["activity_ref"]
+    assert [p["duration_s"] for p in prompts[0]["points"]] == [120, 360]

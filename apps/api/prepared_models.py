@@ -33,6 +33,20 @@ def _validate_envelope(value, alias):
     snapshot = AthleteSnapshot.model_validate(envelope["snapshot_payload"])
     if snapshot.training_status.athlete_id != alias or snapshot.load_history.athlete_id != alias:
         raise ValueError("Prepared dashboard belongs to another athlete")
+    # parse_analysis deliberately strips dashboard-only extensions. Preserve
+    # the bounded private notification projection after validating the owner.
+    cards = value.get("segment_reserve_prompts")
+    if isinstance(cards, list):
+        envelope["segment_reserve_prompts"] = [
+            card for card in cards
+            if isinstance(card, dict)
+            and all(isinstance(card.get(field), str)
+                    for field in ("activity_ref", "source_run_key", "day", "sport", "name"))
+            and isinstance(card.get("points"), list) and 1 <= len(card["points"]) <= 3
+            and all(isinstance(point, dict)
+                    and all(type(point.get(field)) is int for field in ("start_s", "end_s", "duration_s"))
+                    for point in card["points"])
+        ]
     return envelope
 
 
