@@ -5,12 +5,36 @@ import math
 import numpy as np
 
 from . import speed_duration
+from .sport_heart_rate import sport_key
 
-VERSION = "global-training-log-trend-reserve-v4"
+VERSION = "global-training-log-trend-reserve-cap3-v5"
 DAYS = 60
 BASE_WEIGHT = 10.
 TAIL_RATIO = 1.7
 SCAN_DURATIONS = (15, 20, 30, 60, 90, 120, 180, 360, 720, 1200, 1800, 2700, 3600, 5400, 7200)
+
+
+PROTECTED_DURATIONS = frozenset({2700, 3600})
+
+
+def supports_training_adjustment(sport):
+    from vflat_b65.sports import is_running, is_snow_ski
+
+    return is_running(sport) or is_snow_ski(sport) or sport_key(sport) in {"rollerski", "rollerskiing"}
+
+
+def _activity_representatives(points):
+    if len(points) <= 3:
+        return points
+    ranked = sorted(points, key=lambda p: (p["duration_s"], -p["speed_kmh"]/p["reference_kmh"]))
+    short, long = ranked[0], ranked[-1]
+    midpoint = (math.log(short["duration_s"]) + math.log(long["duration_s"])) / 2.
+    central = ranked[1:-1]
+    rare = [p for p in central if p["duration_s"] in PROTECTED_DURATIONS
+            and p["duration_s"] not in (short["duration_s"], long["duration_s"])]
+    middle = max(rare, key=lambda p: p["duration_s"]) if rare else min(
+        central, key=lambda p: (abs(math.log(p["duration_s"]) - midpoint), -p["speed_kmh"]/p["reference_kmh"]))
+    return [short, middle, long]
 
 
 def _cluster(group):
@@ -53,6 +77,7 @@ class Evidence:
         anchors = np.log(SCAN_DURATIONS)
         boundaries = (anchors[:-1]+anchors[1:])/2.
         for (day, _), windows in sorted(sessions.items()):
+            activity_points = []
             for points in _cluster(windows):
                 self.clusters.append(points)
                 lengths = sorted(points)
@@ -65,14 +90,17 @@ class Evidence:
                     p = points[lengths[best]]
                     # Select by the recording first. Only the representative
                     # moves to its estimated same-distance performance.
-                    if mark_representatives:
-                        p["training_representative"] = True
-                    t = p.get("estimated_duration_s", p["duration_s"])
-                    effective_lengths[lengths[best]] = t
-                    speed = p.get("estimated_speed_kmh", p["speed_kmh"])
-                    reference = p.get("estimated_reference_kmh", p["reference_kmh"])
-                    self.samples.append((day_index[day], math.log(t), speed/reference-1))
+                    activity_points.append(p)
+                    effective_lengths[lengths[best]] = p.get("estimated_duration_s", p["duration_s"])
                 self.durations.update(t if effective is None else effective for t, effective in effective_lengths.items())
+            # The cap affects the fit; the original evidence extent still sets the taper.
+            for p in _activity_representatives(activity_points):
+                if mark_representatives:
+                    p["training_representative"] = True
+                t = p.get("estimated_duration_s", p["duration_s"])
+                speed = p.get("estimated_speed_kmh", p["speed_kmh"])
+                reference = p.get("estimated_reference_kmh", p["reference_kmh"])
+                self.samples.append((day_index[day], math.log(t), speed/reference-1))
 
     def weighted_representatives(self):
         days, x, y = np.asarray(self.samples).T
@@ -146,7 +174,7 @@ def _result(base, times, change, evidence, d, D, left_cut, right_cut):
         limit(list(range(left,right+1)))
     return {"version": VERSION, "window_days": DAYS, "base_weight": BASE_WEIGHT,
             "tail_ratio": TAIL_RATIO,
-            "observed_duration_s": [d, D], "days": len(evidence.days), "point_count": evidence.point_count,
+            "observed_duration_s": [d, D], "days": len(evidence.days), "point_count": evidence.point_count, "fit_point_count": len(evidence.samples),
             "knots": [[float(t), c] for t, c in zip(times, change)] if max(change) > 1e-10 else []}
 
 
