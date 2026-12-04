@@ -10,6 +10,7 @@ import {useRouter} from "next/navigation";
 import {saveModel,type SpeedModel,type SpeedTest,type Prediction,type AccountingPrediction,type InitialThresholdEstimate} from "../lib/models";
 import {HrSpeedZones} from "./hr-speed-zones";
 import {SpeedCandidateList} from "./speed-candidate-list";
+import {RegressionMarkers, RegressionPointControls, regressionPoints} from "./speed-regression-points";
 import {SpeedTestEditor} from "./speed-test-editor";
 import {clockTime,manualClockTime,manualTestPayload} from "../lib/speed-tests";
 import {ManualSpeedTestEditor} from "./manual-speed-test";
@@ -55,6 +56,8 @@ export function SpeedModelPanel({model,canEdit,canReport=false,activityRef,predi
   const [busy,setBusy]=useState(false),[message,setMessage]=useState("");
   const [input,setInput]=useState(predictionInput),[value,setValue]=useState(predictionValue);
   const [cursor,setCursor]=useState(60);
+  const [showRegression,setShowRegression]=useState(true);
+  const [regressionKey,setRegressionKey]=useState("");
   const [pending,setPending]=useState<{key:string;revision:number}|null>(null);
   const arrived=pending&&model.tests.some(t=>t.entry_key===pending.key&&t.revision>=pending.revision);
   const waiting=Boolean(pending&&!arrived);
@@ -67,7 +70,10 @@ export function SpeedModelPanel({model,canEdit,canReport=false,activityRef,predi
   const measuredWindow=model.curve_metadata?.measured_window_s;
   const curveLabel=heuristic?"Начална моделна крива":exploratory?"Пробна крива":model.status==="CALIBRATED"?"Индивидуална крива":model.status==="PRELIMINARY"?"Предварителна индивидуална крива":model.status==="CONFLICTING_TESTS"?"Нужен е преглед на тестовете":model.status==="UNAVAILABLE"?"Все още няма индивидуална скоростна оценка":"Референтна крива";
   const lo=Math.log(model.points[0]?.duration_s||10.8),hi=Math.log(model.points.at(-1)?.duration_s||43516);
-  const vmax=Math.ceil((model.points[0]?.speed_kmh||40)/5)*5;
+  const samples=sample?regressionPoints(model).filter(p=>Math.log(p.duration)>=lo&&Math.log(p.duration)<=hi):[];
+  const activeRegression=samples.find(p=>p.id===regressionKey);
+  const highest=Math.max(model.points[0]?.speed_kmh||40,...samples.map(p=>p.speed));
+  const vmax=Math.ceil((samples.length ? highest + .25 : highest)/5)*5;
   const x=(t:number)=>left+plotWidth*(Math.log(t)-lo)/Math.max(.001,hi-lo),y=(v:number)=>bottom-plotHeight*v/vmax;
   async function toggle(t:SpeedTest){
     setBusy(true);setMessage("");setPending(null);
@@ -90,17 +96,18 @@ export function SpeedModelPanel({model,canEdit,canReport=false,activityRef,predi
       {model.warnings.includes("INCOMPARABLE_INDEX_CONFIGURATION")&&<p role="status">Има несъпоставими резултати след промяна на настройките. Обновете активностите и при нужда запишете тестовете отново. Границите използват работната CS за спорта.</p>}
       {Boolean(model.index_admission?.refresh_required)&&<p role="status">Има активности за преизчисляване с актуалния модел. Отвори <Link href="/">началния екран</Link> → „Обнови данните“ и обнови анализите, за да участват техните индекси в предварителната крива.</p>}
       {staleBands.length>0&&<p role="status">Индексите за {staleBands.map(zone=>zone==="GENERAL"?"общата връзка":zone).join(", ")} са по-стари от {model.index_freshness!.max_age_days} дни и не участват в текущите граници.{lastExcludedIndexDate&&` Последно наблюдение за изключените индекси: ${lastExcludedIndexDate.split("-").reverse().join(".")}.`} За зоните се използва работната CS.</p>}
-      {model.training_adjustment&&<p>Корекция по тренировъчните Vflat от {model.training_adjustment.days} тренировъчни дни през последните {model.training_adjustment.window_days} дни. Сивата линия показва базовата крива, зелената — актуалната прогноза, а оранжевите точки — потвърдените тестове.</p>}
+      {model.training_adjustment&&<p>Корекция по тренировъчните Vflat от {model.training_adjustment.days} тренировъчни дни през последните {model.training_adjustment.window_days} дни. Сивата прекъсната линия е базовата крива. Синьо-зелената е прогнозата след регресионната корекция. Оранжевите точки са потвърдените тестове.</p>}
       {sample&&<figure className="history-chart"><div className="chart-frame" ref={ref}><svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={exploratory?"Пробна скорост според продължителността":"Средна максимална скорост според продължителността"}>
         {chartTicks(0,vmax,5).map(v=><g key={v}><line x1={left} x2={right} y1={y(v)} y2={y(v)} stroke="currentColor" opacity=".12"/><text x={left - 8} y={y(v)+4} textAnchor="end" fill="currentColor" fontSize="12">{n(v)}</text></g>)}
         {points.slice(1).map((p,i)=>{const previous=points[i];const estimated=p.evidence==="EXTRAPOLATED"||p.evidence==="ESTIMATED"||model.status==="PRELIMINARY"||heuristic||(measuredWindow&&(previous.duration_s<measuredWindow[0]||p.duration_s>measuredWindow[1]));return <line key={p.duration_s} x1={x(previous.duration_s)} y1={y(previous.speed_kmh)} x2={x(p.duration_s)} y2={y(p.speed_kmh)} stroke="var(--accent,#41b88c)" strokeWidth="3" strokeDasharray={estimated?"6 4":undefined}/>;})}
         {model.training_adjustment&&<polyline points={points.filter(p=>p.base_speed_kmh!=null).map(p=>`${x(p.duration_s)},${y(p.base_speed_kmh!)}`).join(" ")} fill="none" stroke="currentColor" opacity=".65" strokeWidth="1.5" strokeDasharray="4 4"/>}
+        {showRegression&&<RegressionMarkers points={samples} active={activeRegression?.id} x={x} y={y} onSelect={setRegressionKey}/>}
         {model.tests.filter(t=>model.active_test_keys.includes(t.entry_key)).map(t=><circle key={t.entry_key} cx={x(t.payload.duration_s)} cy={y(t.payload.speed_kmh)} r="5" fill="#ef9c45"><title>{`${t.payload.source==="MANUAL"?"Ръчен · ":t.payload.test_mode === "EXPLORATORY" ? "Пробен · " : ""}${t.payload.day} · ${manualClockTime(t.payload.duration_s)} · ${n(t.payload.speed_kmh)} км/ч`}</title></circle>)}
         {spacedChartTicks([60,180,720,3600,21600].filter(t=>Math.log(t)>=lo&&Math.log(t)<=hi),x,60).map(t=><text key={t} x={x(t)} y={bottom+24} textAnchor="middle" fill="currentColor" fontSize="12">{time(t)}</text>)}
         <line x1={x(sample.duration_s)} x2={x(sample.duration_s)} y1={top} y2={bottom} className="metric-cursor" />
         <circle cx={x(sample.duration_s)} cy={y(sample.speed_kmh)} r="4" fill="var(--surface)" stroke="var(--accent)" strokeWidth="2.5" />
         <text x={left} y="18" fill="currentColor" fontSize="12">{rawSpeed?"км/ч · скорост в движение":"км/ч · Vflat"}</text>
-      </svg></div><div className="speed-curve-readout"><strong>{curveLabel}: {time(sample.duration_s)} · {n(sample.speed_kmh)} км/ч · {n(sample.distance_m/1000)} км</strong>{sample.base_speed_kmh!=null&&<span>Базова Vflat {n(sample.base_speed_kmh)} км/ч · корекция +{n(100*(sample.speed_kmh/sample.base_speed_kmh-1))}%</span>}{evidenceLabel(sample,model)&&<span>{evidenceLabel(sample,model)}{sample.capped?" · достигнато ограничение на допълнителното отклонение":""}</span>}<label>Разгледай кривата<input type="range" min="0" max={points.length-1} step="1" value={Math.min(cursor,points.length-1)} onChange={e=>setCursor(Number(e.target.value))}/></label></div><figcaption>{heuristic?"Цялата прекъсната линия е начална моделна оценка; няма измерени максимални опори.":"Точките са записани тестови резултати. Прекъснатата линия показва предварителна оценка или прогноза извън тестовете."} Времето е по логаритмична скала.</figcaption></figure>}
+      </svg></div>{samples.length>0&&<RegressionPointControls points={samples} active={activeRegression} sport={model.sport} shown={showRegression} onToggle={setShowRegression} onSelect={setRegressionKey}/>}<div className="speed-curve-readout"><strong>{curveLabel}: {time(sample.duration_s)} · {n(sample.speed_kmh)} км/ч · {n(sample.distance_m/1000)} км</strong>{sample.base_speed_kmh!=null&&<span>Базова Vflat {n(sample.base_speed_kmh)} км/ч · корекция +{n(100*(sample.speed_kmh/sample.base_speed_kmh-1))}%</span>}{evidenceLabel(sample,model)&&<span>{evidenceLabel(sample,model)}{sample.capped?" · достигнато ограничение на допълнителното отклонение":""}</span>}<label>Разгледай кривата<input type="range" min="0" max={points.length-1} step="1" value={Math.min(cursor,points.length-1)} onChange={e=>setCursor(Number(e.target.value))}/></label></div><figcaption>{heuristic?"Цялата прекъсната линия е начална моделна оценка; няма измерени максимални опори.":(model.training_adjustment?"Оранжевите точки не са тренировъчни отсечки. Синьо-зелената линия отвъд тестовете остава прогноза.":"Оранжевите точки са записани тестови резултати. Прекъснатата линия показва предварителна оценка или прогноза извън тестовете.")} Времето е по логаритмична скала.</figcaption></figure>}
       {measuredWindow&&<p>Проверен с тестове диапазон: {time(measuredWindow[0])}{measuredWindow[1]!==measuredWindow[0]?` – ${time(measuredWindow[1])}`:""}. Стойностите между тестовете също са моделни оценки.</p>}
       {model.curve_metadata?.mode==="SINGLE_ANCHOR_SCALE"&&<p>{model.training_adjustment?"При един максимален тест мащабираме базовата крива към измерената скорост.":"При един максимален тест запазваме формата на нормативната крива и мащабираме скоростта, за да премине точно през резултата."}</p>}
       {model.curve_metadata?.cap_percent!=null&&<details className="speed-method-note"><summary>Как се ограничава прогнозата извън тестовете?</summary><p>Базовата крива преминава точно през всички реални тестове. Извън тях продължаваме формата на крайния измерен участък. Допълнителното отклонение от индивидуално мащабираната нормативна основа е до {n(model.curve_metadata.cap_percent)}%, с плавен преход и без обръщане на посоката на отклонението. Двата края се разглеждат независимо. Това е ограничение на модела, а не граница на възможностите или точност на прогнозата.</p></details>}

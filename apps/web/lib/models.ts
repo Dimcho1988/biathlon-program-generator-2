@@ -105,6 +105,7 @@ export interface FunctionalProfile {
 }
 export interface SpeedCandidate {
   training_representative?:boolean; reserve_revision?:number; reserve_s?:number;
+  estimated_duration_s?:number; estimated_speed_kmh?:number;
   start_s:number; end_s:number; duration_s:number; speed_kmh:number; reference_kmh:number;
   difference_percent:number; coverage_percent:number; status:"CANDIDATE"|"OBSERVATION";
   repeat?:{start_s:number;end_s:number;speed_kmh:number};
