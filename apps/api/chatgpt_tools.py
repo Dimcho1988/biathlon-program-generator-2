@@ -41,6 +41,20 @@ def training_day(repo, alias, actor, rights, day):
     return result
 
 
+def nutrition_target(repo, alias, actor, rights, day):
+    selected = day.isoformat()
+    report = assistant_context.read(repo, alias, rights, {"kind": "energy", "date": selected}, actor=actor)
+    result = {"date": selected, **_pick(report, ("availability", "reason", "timezone", "today"))}
+    if report.get("availability") != "AVAILABLE":
+        return result
+    row = next((d for d in report["data"].get("days", []) if d["day"] == selected), None)
+    if row is None or not row.get("targets"):
+        return {**result, "availability": "UNAVAILABLE", "reason": "NO_DAILY_TARGET"}
+    return {**result, "targets": _pick(row["targets"], ("kcal", "carbohydrate_g", "protein_g", "fat_g")),
+            "basis": _pick(row.get("nutrition_basis") or {}, ("status", "available_days", "window_start",
+                "window_end", "mean_expenditure_kcal", "correction_kcal", "anchor_source"))}
+
+
 def races(repo, alias, actor, rights):
     state = calendar_state(repo, alias)
     return {"athlete_alias": alias, "revision": state["revision"], "events": [
@@ -81,7 +95,7 @@ def error(message, challenge=None):
 async def call(ctx, scope, action, *args, athlete_alias=None, list_if_multiple=False):
     authorization = ctx.request_context.request.headers.get("authorization", "")
     scheme, _, credential = authorization.partition(" ")
-    wanted = f"{oauth.READ} {oauth.WRITE}" if scope == oauth.WRITE else oauth.READ
+    wanted = f"{oauth.READ} {scope}" if scope != oauth.READ else oauth.READ
     challenge = f'Bearer resource_metadata="{oauth.METADATA}", scope="{wanted}"'
 
     def perform():
@@ -156,6 +170,12 @@ def register(server):
     async def get_training_day(day: date, ctx: Context, athlete_alias: str | None = None) -> types.CallToolResult:
         """Прочита запазената тренировка за местната дата и свързания спортист."""
         return await call(ctx, oauth.READ, training_day, day, athlete_alias=athlete_alias)
+
+    @server.tool(annotations=read["annotations"], meta={"securitySchemes": [
+        {"type": "oauth2", "scopes": [oauth.READ, oauth.NUTRITION]}]})
+    async def get_nutrition_target(day: date, ctx: Context, athlete_alias: str | None = None) -> types.CallToolResult:
+        """Прочита запазената дневна хранителна цел за избрания спортист. За меню използвай kcal и грамовете от тази справка."""
+        return await call(ctx, oauth.NUTRITION, nutrition_target, day, athlete_alias=athlete_alias)
 
     @server.tool(**read)
     async def list_races(ctx: Context, athlete_alias: str | None = None) -> types.CallToolResult:
