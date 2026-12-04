@@ -44,6 +44,21 @@ def test_connected_plan_and_calendar(monkeypatch):
         day = invoke("get_training_day", {"day": "2026-11-13"})["structuredContent"]
         assert len(day["sessions"]) == 2 and day["sessions"][0]["title"] == "Session 1"
         assert "input_snapshot" not in day
+        nutrition_args = {"day": "2026-11-13"}
+        assert "insufficient_scope" in str(invoke("get_nutrition_target", nutrition_args)["_meta"])
+        grant["scopes"].append(oauth.NUTRITION)
+        assert invoke("get_nutrition_target", nutrition_args)["isError"]
+        with monkeypatch.context() as patch:
+            rights["can_view_recovery"] = True
+            def read_energy(repository, selected, access, query, actor):
+                assert selected == alias and query == {"kind": "energy", "date": nutrition_args["day"]}
+                return {"availability": "AVAILABLE", "data": {"days": [{"day": query["date"],
+                    "targets": {"kcal": 2500, "protein_g": 100}, "activities": ["private"]}]}}
+            patch.setattr(assistant_context, "read", read_energy)
+            nutrition = invoke("get_nutrition_target", nutrition_args)["structuredContent"]
+            assert nutrition["targets"] == {"kcal": 2500, "protein_g": 100}
+            assert "activities" not in nutrition
+            rights["can_view_recovery"] = False
         calendar = invoke("list_races", {})["structuredContent"]
         args = dict(event_id=calendar["events"][0]["event_id"], calendar_revision=calendar["revision"],
                     new_start_date="2026-12-30", athlete_alias=alias)
