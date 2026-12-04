@@ -155,3 +155,41 @@ def test_reserve_zero_cleared_and_stale_sources(seconds,run,expected):
     assert p.get("reserve_s") == expected and p["reserve_revision"] == 3
     c = training_curve.apply(b,training_curve.fit(b,[g],[]))
     assert c.speed(2700)/b.speed(2700) == pytest.approx(1+.04/11)
+
+
+def test_cap_three_protects_long_exact_points_and_shares_day_weight():
+    base = model()
+    first = group(base, 1, .04)
+    first["points"] = [
+        {**group(base, 1, .04, t)["points"][0], "start_s": 10, "end_s": t+10}
+        for t in (15, 60, 120, 360, 1200, 2700, 3600)
+    ]
+    second = group(base, 1, .02, 180)
+    second["activity_ref"] = "session-two"
+    result = training_curve.fit(base, [first, second], [], mark_representatives=True)
+    evidence = training_curve.Evidence([first, second], [])
+    assert [p["duration_s"] for p in first["points"] if p.get("training_representative")] == [15, 2700, 3600]
+    assert result["point_count"] == 8 and result["fit_point_count"] == 4
+    assert result["observed_duration_s"] == [15, 3600]
+    assert evidence.weighted_representatives()[2].tolist() == [.25] * 4
+
+
+def test_cap_selects_log_midpoint_by_recorded_duration():
+    base = model()
+    activity = group(base, 1, .04)
+    activity["points"] = [
+        {**group(base, 1, .04, t)["points"][0], "start_s": 10, "end_s": t+10}
+        for t in (15, 60, 120, 360, 1200)
+    ]
+    p = activity["points"][2]
+    p.update(estimated_duration_s=75, estimated_speed_kmh=p["speed_kmh"]*120/75,
+             estimated_reference_kmh=base.speed(75)*3.6)
+    ev = training_curve.Evidence([activity], [], mark_representatives=True)
+    assert [p["duration_s"] for p in activity["points"] if p.get("training_representative")] == [15, 120, 1200]
+    assert any(math.isclose(math.exp(x), 75) for _, x, _ in ev.samples)
+
+
+@pytest.mark.parametrize("sport,enabled", [("NordicSki", True), ("RollerSki", True),
+    ("RollerSkiing", True), ("Run", True), ("TrailRun", True), ("Ride", False), ("Swim", False)])
+def test_training_adjustment_sport_scope(sport, enabled):
+    assert training_curve.supports_training_adjustment(sport) is enabled
