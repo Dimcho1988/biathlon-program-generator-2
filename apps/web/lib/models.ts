@@ -137,6 +137,8 @@ export interface InitialThresholdEstimate {
   window?:{start:string;end_exclusive:string;days:number};
 }
 export interface SpeedModel {initial_threshold?:InitialThresholdEstimate;speed_role?:SpeedRole;initial_speed_profile?:{source:"INITIAL_HEURISTIC_V50_REFERENCE_SCALE";zone_policy_version:string;is_estimated:true;calibration_eligible:false}}
+export interface SpeedModel { preparation?: {status:"READY"|"UPDATING"} }
+
 export function parseSpeedModel(value:unknown):SpeedModel {
   const r=value as SpeedModel;
   if(!r||r.schema_version!=="speed-model-v1"||!Array.isArray(r.points)||!Array.isArray(r.tests))throw new Error("Невалиден скоростен модел.");

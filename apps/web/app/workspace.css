@@ -206,3 +206,13 @@ body::before { content: ""; position: fixed; inset: 0; z-index: -1; pointer-even
 .proposal-error{color:var(--warning);background:var(--warning-surface);padding:12px;border-radius:8px}.proposal-notice{padding:12px;background:var(--surface-secondary);border-radius:8px}
 .training-proposals button:disabled{opacity:.55;cursor:not-allowed}.training-proposals :is(input,textarea,select,button,summary):focus-visible{outline:3px solid var(--focus);outline-offset:3px}
 @media(max-width:620px){.training-proposals{padding:16px}.proposal-form{grid-template-columns:1fr}.proposal-list>li{align-items:flex-start;flex-direction:column}.proposal-actions{width:100%}.proposal-actions .action-button{flex:1}.proposal-form .action-button{white-space:normal}}
+
+.workspace-header-actions { display: flex; align-items: center; gap: 6px; }
+.workspace-inbox-link { display: grid; place-items: center; width: 42px; height: 42px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-secondary); color: var(--text); }
+.workspace-inbox-link svg { width: 21px; height: 21px; }
+.workspace-inbox-link[aria-current="page"] { border-color: var(--accent); color: var(--accent); }
+.notifications-page section { margin-block: 1.75rem; }
+.notifications-list { display: grid; gap: 10px; padding: 0; list-style: none; }
+.notifications-item { border: 1px solid var(--border); border-radius: 10px; padding: 14px; background: var(--surface); overflow-wrap: anywhere; }
+.notifications-item p { margin: 6px 0 10px; }
+.notifications-item-actions, .notifications-paging { display: flex; flex-wrap: wrap; gap: 8px; }

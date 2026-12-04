@@ -54,7 +54,11 @@ def attach(offers, entries, base, *, sport=None):
             estimated = p["duration_s"]-seconds
             if not base.times[0] <= estimated <= base.times[-1]:
                 continue
-            p.update(reserve_s=seconds, estimated_duration_s=estimated,
+            p["reserve_s"] = seconds
+            if seconds == 0:
+                # Confirming no reserve must preserve the measured fit exactly.
+                continue
+            p.update(estimated_duration_s=estimated,
                      estimated_speed_kmh=p["speed_kmh"]*p["duration_s"]/estimated,
                      estimated_reference_kmh=base.speed(estimated)*3.6)
 
@@ -64,7 +68,7 @@ def save(repository, alias, body, actor):
     from .model_service import speed_view
     if not supports_training_adjustment(body.sport):
         raise HTTPException(422, "Sport does not support training reserve")
-    view = speed_view(repository, alias, body.sport, include_candidates=True)
+    view = speed_view(repository, alias, body.sport, include_candidates=True, _reserve_only=True)
     point = next((p for group in view["candidate_activities"]
                   if group["activity_ref"] == body.activity_ref and group["source_run_key"] == body.expected_source_run_key
                   for p in group["points"] if p.get("training_representative")
@@ -116,7 +120,7 @@ def unresolved(cards, entries):
     return pending
 
 
-def prepare_prompts(repository, alias):
+def prepare_prompts(repository, alias, *, include_answered=False):
     from biathlon.training_curve import supports_training_adjustment
     from . import model_service, speed_candidates
     inputs = model_service.speed_view_inputs(repository, alias)
@@ -143,7 +147,7 @@ def prepare_prompts(repository, alias):
                 cards.append({**{field: group[field] for field in ("activity_ref", "source_run_key", "day", "name")},
                               "sport": sport, "points": points})
     cards.sort(key=lambda card: (card["day"], card["activity_ref"]), reverse=True)
-    return unresolved(cards, inputs.get("segment_reserves", {}))
+    return cards if include_answered else unresolved(cards, inputs.get("segment_reserves", {}))
 
 
 def dashboard_prompts(repository, alias, actor):

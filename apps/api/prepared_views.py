@@ -24,6 +24,7 @@ from .oauth_store import PersistentStoreFailure
 VERSION = "prepared-pages-v1"
 PREPARING = "Данните се подготвят във фонов режим. Показването се обновява автоматично."
 SAVED_MANAGEMENT_VIEWS = frozenset({"management-view", "management-active"})
+SAVED_DISPLAY_VIEWS = SAVED_MANAGEMENT_VIEWS | {"speed"}
 _worker_repository = ContextVar("prepared_view_worker_repository", default=None)
 _registry = {}
 logger = logging.getLogger(__name__)
@@ -75,7 +76,7 @@ def read(repository, alias, kind, parameters=None, *, allow_saved_energy=False):
         if isinstance(state, dict) and state.get("limited") is True:
             raise HTTPException(429, "Подготвят се много изгледи. Опитай отново след малко.", headers={"Retry-After":"15"})
         saved = (isinstance(state, dict) and state.get("ready") is not True and state.get("saved") is True
-                 and (kind in SAVED_MANAGEMENT_VIEWS or (kind == "energy" and allow_saved_energy)))
+                 and (kind in SAVED_DISPLAY_VIEWS or (kind == "energy" and allow_saved_energy)))
         if not isinstance(state, dict) or (state.get("ready") is not True and not saved):
             raise pending()
         if state.get("athlete_alias") != alias or state.get("kind") != kind:
@@ -107,7 +108,7 @@ def read(repository, alias, kind, parameters=None, *, allow_saved_energy=False):
                 active["capabilities"] = {**(active.get("capabilities") or {}), "automatic_publication": True}
             elif payload.get("schema_version") == "management-overview-v1":
                 payload["capabilities"] = {**(payload.get("capabilities") or {}), "automatic_publication": True}
-        if kind in SAVED_MANAGEMENT_VIEWS or kind == "energy":
+        if kind in SAVED_DISPLAY_VIEWS or kind == "energy":
             preparation = _preparation(state, saved=saved)
             if preparation is not None:
                 # Both current and previous immutable pages retain their actual

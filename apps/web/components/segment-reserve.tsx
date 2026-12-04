@@ -1,7 +1,7 @@
 "use client";
 
 import {useRouter} from "next/navigation";
-import {useState} from "react";
+import {startTransition, useState} from "react";
 import {saveModel, type SpeedCandidate} from "../lib/models";
 import {clockTime, speedNumber} from "../lib/speed-tests";
 
@@ -29,7 +29,7 @@ export function SegmentReserve({point, activity, source, canReport, sport = "Nor
       setRevision(result.revision);
       setSaved(value);
       setMessage(value === null ? "Оценката е премахната." : "Оценката е записана.");
-      router.refresh();
+      startTransition(() => router.refresh());
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Записването не завърши.");
     } finally {
@@ -45,7 +45,7 @@ export function SegmentReserve({point, activity, source, canReport, sport = "Nor
       </label>
       <p>{/(ski|roller)/i.test(sport) && "Оцени времето без изключените спускания. "}Въведи 0 при максимално усилие или остави полето празно, ако не можеш да прецениш.</p>
       <button type="submit" className="action-button secondary" disabled={busy || !valid || value === saved}>
-        {value === null && saved !== null ? "Премахни оценката" : "Запази оценката"}
+        {busy ? "Записва се…" : value === null && saved !== null ? "Премахни оценката" : "Запази оценката"}
       </button>
       {message && <p role="status">{message}</p>}
     </form>}

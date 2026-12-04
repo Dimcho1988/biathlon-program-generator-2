@@ -63,7 +63,7 @@ def compute_dashboard(repository, alias):
     if callable(getattr(repository, "dashboard_preparation", None)):
         from .segment_reserve import prepare_prompts
         try:
-            result["segment_reserve_prompts"] = prepare_prompts(phase, alias)
+            result["segment_reserve_prompts"] = prepare_prompts(phase, alias, include_answered=True)
         except Exception as exc:
             logger.warning("reserve_prompts state=deferred error_type=%s", type(exc).__name__)
     return result

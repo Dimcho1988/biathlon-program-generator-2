@@ -6,7 +6,7 @@ from typing import Annotated
 from uuid import UUID
 from fastapi import Header, HTTPException, Query, Response
 from ..oauth_store import PersistentStoreFailure
-from .. import model_service, segment_reserve
+from .. import model_service, reserve_inbox, segment_reserve
 from ..model_schemas import RecoveryConfigInput, SpeedTestInput, ManualSpeedTestInput
 from fastapi import APIRouter
 from .. import dependencies
@@ -101,6 +101,22 @@ def pending_segment_reserve(response: Response,
         return {"prompts": segment_reserve.dashboard_prompts(dependencies.repository(), alias, actor)}
     except PersistentStoreFailure as exc:
         raise HTTPException(503, "Reserve prompts are unavailable") from exc
+
+
+@router.get("/api/v2/athlete/notifications")
+def get_notifications(response: Response,
+    authorization: Annotated[str | None, Header()] = None,
+    athlete_alias: Annotated[str | None, Header(alias="X-OnFlows-Athlete-Alias")] = None,
+    actor: Annotated[UUID | None, Header(alias="X-OnFlows-Actor-Id")] = None,
+    page: Annotated[int, Query(ge=1, le=1000)] = 1):
+    alias = dependencies.model_alias(authorization, athlete_alias)
+    if actor is None:
+        raise HTTPException(401, "Actor session is required")
+    try:
+        response.headers["Cache-Control"] = "private, no-store"
+        return reserve_inbox.read(dependencies.repository(), alias, actor, page)
+    except PersistentStoreFailure as exc:
+        raise HTTPException(503, "Notifications are unavailable") from exc
 
 
 @router.put("/api/v2/athlete/models/segment-reserve")

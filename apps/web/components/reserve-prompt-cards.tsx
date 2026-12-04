@@ -39,12 +39,13 @@ export function ReservePromptCards({prompts}: {prompts: ReservePrompt[]}) {
     } finally { setBusy(false); }
   }
   return <aside aria-label="Известие за резерв" className="card">
-    <strong>{n === 1 ? "Една отсечка участва" : `${n} отсечки участват`} в кривата скорост–време</strong>
+    <strong>{n === 1 ? "Остава една отсечка за оценка" : `Остават ${n} отсечки за оценка`}</strong>
     <p>{card.day} · {card.name}. Имаше ли резерв?</p>
     <Link href={href} className="action-button secondary">Оцени {n === 1 ? "отсечката" : "отсечките"}</Link>{" "}
     <button type="button" className="action-button secondary" disabled={busy} onClick={() => void skip(card)}>
       Пропусни
     </button>
     {message && <p role="status">{message}</p>}
+    <p><Link href="/notifications">Всички известия</Link></p>
   </aside>;
 }

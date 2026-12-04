@@ -3,11 +3,12 @@ import { ReservePromptNotice } from "../../components/reserve-prompt-notice";
 import {currentAuthorizedAthlete} from "../../lib/account-access";
 import {speedLoadCacheScope} from "../../lib/speed-load-scope";
 import {getSpeedModel} from "../../lib/api";
+import {PreparedViewRetry} from "../../components/prepared-view-retry";
 import {ErrorState} from "../../components/error-state";
 import {SpeedModelPanel} from "../../components/speed-model";
 import "./speed.css";
 export const dynamic="force-dynamic";
-export default async function SpeedPage({searchParams}:{searchParams:Promise<{sport?:string;input?:string;value?:string;activity_ref?:string}>}){
+export default async function SpeedPage({searchParams}:{searchParams:Promise<{sport?:string;input?:string;value?:string;activity_ref?:string;notice?:string}>}){
   const access=await currentAuthorizedAthlete();
   if(!access)return <ErrorState message="Изберете достъпен профил на спортист." refreshAvailable={false}/>;
   if(!access.canViewRecovery)return <ErrorState message="Нямате достъп до физиологичните данни на този профил." refreshAvailable={false}/>;
@@ -24,5 +25,11 @@ export default async function SpeedPage({searchParams}:{searchParams:Promise<{sp
   }catch(error){return <ErrorState message={error instanceof Error?error.message:"Скоростният модел временно не е достъпен."} retryAvailable retryHref="/speed"/>;}
   return <main className="activities-page speed-page"><h1>Скорост, пулс и продължителност</h1><p>{access.displayName}</p>{access.isOwner && access.actorUserId && !q.activity_ref &&
     <Suspense fallback={null}><ReservePromptNotice alias={access.athleteAlias} actor={access.actorUserId} sport={model.sport}/></Suspense>}
-    <SpeedModelPanel cacheScope={speedLoadCacheScope(access)} key={`${access.athleteAlias}:${model.sport}`} model={model} canEdit={access.canEditPlan} canReport={access.isOwner} activityRef={q.activity_ref} predictionInput={predictionInput} predictionValue={q.value??"3"}/></main>;
+    {q.notice === "reserve" && q.activity_ref && !model.candidate_activities?.some(group => group.activity_ref === q.activity_ref && group.points.some(point => point.training_representative)) &&
+      <p role="status">Отсечките от тази покана вече не са налични за оценка.</p>}
+    {model.preparation?.status === "UPDATING" && <aside className="card" aria-label="Обновяване на кривата">
+      <p role="status">Кривата се обновява във фонов режим. Показваме последната готова версия.</p>
+      <PreparedViewRetry compact />
+    </aside>}
+    <SpeedModelPanel cacheScope={speedLoadCacheScope(access)} key={`${access.athleteAlias}:${model.sport}`} model={model} canEdit={access.canEditPlan && model.preparation?.status !== "UPDATING"} canReport={access.isOwner} activityRef={q.activity_ref} predictionInput={predictionInput} predictionValue={q.value??"3"}/></main>;
 }
