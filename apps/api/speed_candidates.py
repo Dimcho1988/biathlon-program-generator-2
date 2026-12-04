@@ -150,7 +150,7 @@ def summarize(shadow, catalog):
     return {"version": VERSION, "sport": sport, "points": list(by_duration.values())}
 
 
-def offers(activities, sport, curve):
+def offers(activities, sport, curve, *, retain_duration_evidence=False):
     if curve is None:
         return []
     @lru_cache(None)
@@ -178,7 +178,7 @@ def offers(activities, sport, curve):
         kept = []
         seen = set()
         for p in sorted(options, key=lambda x: (x["status"] == "CANDIDATE", x["difference_percent"]), reverse=True):
-            if sport == "NordicSki":
+            if sport == "NordicSki" or retain_duration_evidence:
                 key = (p["start_s"], p["end_s"], p["duration_s"])
                 if key not in seen:
                     kept.append(p)
