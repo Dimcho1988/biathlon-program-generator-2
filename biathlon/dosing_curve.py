@@ -10,7 +10,7 @@ import math
 from . import hr_speed, preliminary_capacity, speed_duration, speed_zones, training_curve
 
 VERSION = "dosing-index-test-30-70-v4-normative-cs"
-SELECTION_VERSION = "working-speed-curve-v1"
+SELECTION_VERSION = "working-speed-curve-v2-bounded-tail"
 INDEX_WEIGHT, TEST_WEIGHT = .3, .7
 
 
@@ -65,7 +65,13 @@ def performance_curve(view, tests, prior=None):
         curve, _ = speed_duration.adjusted(
             curve, tests, None, [], tail["corrections"], single_test_tail=True,
             duration_centers=tail["duration_centers"])
-    return training_curve.apply(curve, view.get("training_adjustment"))
+    fit = view.get("training_adjustment")
+    fitted = training_curve.apply(speed_duration.with_ten_second_tail(curve), fit)
+    # Only snapshots published with bounded extrapolation may opt in. Old
+    # snapshots can contain a fitted slope but their published tails still taper.
+    if fit and fit.get("extrapolation"):
+        fitted, _ = training_curve.extrapolate(fitted, fit, tests)
+    return fitted
 
 
 def from_view(view):

@@ -259,6 +259,7 @@ def rule_versions():
         "periodization": PERIODIZATION_VERSION,
         "speed_duration": training_plan_engine.speed_duration.VERSION,
         "dosing_curve": training_plan_engine.dosing_curve.VERSION,
+        "working_curve_selection": training_plan_engine.dosing_curve.SELECTION_VERSION,
         "preliminary_capacity": training_plan_engine.preliminary_capacity.VERSION,
         "hr_speed": training_plan_engine.hr_speed.VERSION,
         "speed_anchor_policy": speed_anchor_policy.VERSION,
