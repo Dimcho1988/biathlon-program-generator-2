@@ -35,6 +35,7 @@ export async function POST(request: Request) {
   const params = new URLSearchParams(String(form.get("params") ?? ""));
   const result = await fetch(new URL(endpoint + "consent", api), { ...init, body: JSON.stringify({
     actor: user.id, athlete_aliases: athletes, approve: decision === "approve",
+    allow_nutrition: form.get("allowNutrition") === "on",
     allow_write: form.get("allowWrite") === "on", params: Object.fromEntries(params),
   }) });
   if (!result.ok) return failure(result.status === 403 ? "Нямаш необходимите права за избрания профил." :
