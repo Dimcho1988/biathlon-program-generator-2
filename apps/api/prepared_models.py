@@ -44,7 +44,15 @@ def compute_dashboard(repository, alias):
     if not isinstance(envelope, dict) or not isinstance(envelope.get("snapshot_payload"), dict):
         raise ValueError("No active analysis is available")
     payload = model_service.project_recovery(phase, alias, envelope["snapshot_payload"])
-    return _validate_envelope({**envelope, "snapshot_payload": payload}, alias)
+    result = _validate_envelope({**envelope, "snapshot_payload": payload}, alias)
+    # This optional card cannot block the prepared dashboard on failure.
+    if callable(getattr(repository, "dashboard_preparation", None)):
+        from .segment_reserve import prepare_prompts
+        try:
+            result["segment_reserve_prompts"] = prepare_prompts(phase, alias)
+        except Exception as exc:
+            logger.warning("reserve_prompts state=deferred error_type=%s", type(exc).__name__)
+    return result
 
 
 def dashboard_envelope(repository, alias):

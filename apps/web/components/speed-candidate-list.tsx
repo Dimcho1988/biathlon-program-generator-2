@@ -49,8 +49,8 @@ export function SpeedCandidateList({model, canEdit, canReport = false, activityR
             {p.difference_percent >= 0 ? "+" : ""}{speedNumber(p.difference_percent)}% спрямо кривата ({speedNumber(p.reference_kmh)} км/ч)</p>
           {p.status === "OBSERVATION" ? <p>Наблюдение · единично кратко усилие без потвърдено повторение.</p> : <>
             {p.duration_s <= 30 && p.repeat && <p>Второ усилие от {clockTime(p.repeat.start_s)} · {speedNumber(p.repeat.speed_kmh)} км/ч.</p>}
-            {model.sport === "NordicSki" && p.training_representative &&
-              <SegmentReserve key={p.reserve_revision ?? 0} point={p} activity={group.activity_ref} source={group.source_run_key} canReport={canReport} />}
+            {p.training_representative &&
+              <SegmentReserve key={p.reserve_revision ?? 0} point={p} activity={group.activity_ref} source={group.source_run_key} canReport={canReport} sport={model.sport} />}
             {canEdit && <button type="button" className="action-button secondary" disabled={busy || confirmed.includes(id)}
               onClick={() => accept(group.activity_ref, group.source_run_key, p.start_s, p.end_s, p.duration_s, id)}>
               {confirmed.includes(id) ? "Записан тест" : "Потвърди максимално усилие при съпоставими условия"}

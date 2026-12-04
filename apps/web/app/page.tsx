@@ -1,3 +1,5 @@
+import { Suspense } from "react";
+import { ReservePromptNotice } from "../components/reserve-prompt-notice";
 import { getAthleteSettings, getCompletedWork, getDashboardView, getLoadHistory, getRecoveryHistory, getSyncState, getTrainingStatus, getVolumeHistory, type TrainingStatusResult } from "../lib/api";
 import type { CompletedWork } from "../lib/completed-work";
 import type { LoadHistory } from "../lib/load-history";
@@ -221,7 +223,9 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ v
   const profileNotice = query.profile ? profileNotices[query.profile] : undefined;
   const notice = settingsNotice ?? syncNotice ?? profileNotice ?? integrationNotice ?? (syncStatusUnavailable && result.ok ? "Статусът на обновяването временно не е достъпен; показваме последната активна версия." : undefined);
   return result.ok
-    ? <Dashboard speedCacheScope={athleteAccess?.canViewRecovery ? speedLoadCacheScope(athleteAccess) : undefined} canViewSpeed={athleteAccess?.canViewRecovery ?? false} reportSource={query.report_source === "speed" ? "speed" : "hr"} view={view} reportStart={query.report_start} reportEnd={query.report_end} {...result.value} completedWork={result.completedWork} loadHistory={result.loadHistory} recoveryHistory={result.recoveryHistory} volumeHistory={result.volumeHistory} generationId={result.generationId} generationRevision={result.generationRevision} generationActivatedAt={result.generationActivatedAt} syncState={syncState} completedWorkMessage={result.completedWorkMessage} loadHistoryMessage={result.loadHistoryMessage} recoveryHistoryMessage={result.recoveryHistoryMessage} volumeHistoryMessage={result.volumeHistoryMessage} integrationActions={integrationActions} sessionActions={multiProfile} athleteCanEdit={athleteAccess?.canEditPlan ?? false} accountDisplayName={accountDisplayName} accountRoles={accountRoles} athleteDisplayName={athleteAccess?.displayName} notice={notice} />
+    ? <>{athleteAccess?.isOwner && athleteAccess.actorUserId && view !== "report" &&
+        <Suspense fallback={null}><ReservePromptNotice alias={athleteAccess.athleteAlias} actor={athleteAccess.actorUserId}/></Suspense>}
+      <Dashboard speedCacheScope={athleteAccess?.canViewRecovery ? speedLoadCacheScope(athleteAccess) : undefined} canViewSpeed={athleteAccess?.canViewRecovery ?? false} reportSource={query.report_source === "speed" ? "speed" : "hr"} view={view} reportStart={query.report_start} reportEnd={query.report_end} {...result.value} completedWork={result.completedWork} loadHistory={result.loadHistory} recoveryHistory={result.recoveryHistory} volumeHistory={result.volumeHistory} generationId={result.generationId} generationRevision={result.generationRevision} generationActivatedAt={result.generationActivatedAt} syncState={syncState} completedWorkMessage={result.completedWorkMessage} loadHistoryMessage={result.loadHistoryMessage} recoveryHistoryMessage={result.recoveryHistoryMessage} volumeHistoryMessage={result.volumeHistoryMessage} integrationActions={integrationActions} sessionActions={multiProfile} athleteCanEdit={athleteAccess?.canEditPlan ?? false} accountDisplayName={accountDisplayName} accountRoles={accountRoles} athleteDisplayName={athleteAccess?.displayName} notice={notice} /></>
     : <ErrorState
       message={result.message}
       syncState={syncState}

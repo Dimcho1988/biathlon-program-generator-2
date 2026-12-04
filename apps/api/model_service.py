@@ -334,7 +334,7 @@ def _speed_view_inputs(repository, alias):
 
 
 def speed_view(repository,alias,sport=None,*,duration_s=None,distance_m=None,speed_kmh=None,hr_bpm=None,
-               initial_history_days=None, _inputs=None, _capacity_only=False, include_candidates=False):
+               initial_history_days=None, _inputs=None, _capacity_only=False, include_candidates=False, _reserve_only=False):
     from biathlon import hr_speed
     from .activity_shadow_pipeline import activity_shadow_configuration_fingerprint
     from vflat_b65.sports import speed_model_versions
@@ -463,11 +463,12 @@ def speed_view(repository,alias,sport=None,*,duration_s=None,distance_m=None,spe
             rows = activities if include_candidates else [a for a in activities if a["local_date"] >= first_day]
             offers = speed_candidate_offers(rows, sport, base_curve, retain_duration_evidence=use_training_fit)
             if use_training_fit:
-                if sport == "NordicSki":
-                    segment_reserve.attach(offers, inputs.get("segment_reserves", {}), base_curve)
+                segment_reserve.attach(offers, inputs.get("segment_reserves", {}), base_curve, sport=sport)
                 training_fit = training_curve.fit(base_curve, [g for g in offers if g["day"] >= first_day], tests,
                                                   mark_representatives=include_candidates)
                 tuned = training_curve.apply(base_curve, training_fit)
+    if _reserve_only:
+        return {"candidate_activities": offers, "training_adjustment": training_fit}
     from biathlon import speed_zones
     dosing = _dosing_boundary(dosing_curve.describe(prior["curve"], tuned if not model_error else None, tests,
         sport_settings.zone_bounds_bpm, sport_settings.hrmax_bpm, indices, prior["anchors"],

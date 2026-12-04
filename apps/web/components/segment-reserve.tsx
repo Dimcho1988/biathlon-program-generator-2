@@ -5,8 +5,8 @@ import {useState} from "react";
 import {saveModel, type SpeedCandidate} from "../lib/models";
 import {clockTime, speedNumber} from "../lib/speed-tests";
 
-export function SegmentReserve({point, activity, source, canReport}: {
-  point: SpeedCandidate; activity: string; source: string; canReport: boolean;
+export function SegmentReserve({point, activity, source, canReport, sport = "NordicSki"}: {
+  point: SpeedCandidate; activity: string; source: string; canReport: boolean; sport?: string;
 }) {
   const router = useRouter();
   const [seconds, setSeconds] = useState(point.reserve_s?.toString() ?? "");
@@ -23,7 +23,7 @@ export function SegmentReserve({point, activity, source, canReport}: {
     setBusy(true);
     setMessage("");
     try {
-      const result = await saveModel("segment-reserve", {activity_ref: activity, start_s: point.start_s,
+      const result = await saveModel("segment-reserve", {sport, activity_ref: activity, start_s: point.start_s,
         end_s: point.end_s, duration_s: point.duration_s, expected_source_run_key: source,
         expected_revision: revision, reserve_s: value});
       setRevision(result.revision);
@@ -43,7 +43,7 @@ export function SegmentReserve({point, activity, source, canReport}: {
         <input type="number" min={0} max={point.duration_s - 10} step={1} value={seconds}
           onChange={event => setSeconds(event.target.value)} placeholder="Секунди" />
       </label>
-      <p>За ски бягане оцени времето без изключените спускания. Въведи 0 при максимално усилие или остави полето празно, ако не можеш да прецениш.</p>
+      <p>{/(ski|roller)/i.test(sport) && "Оцени времето без изключените спускания. "}Въведи 0 при максимално усилие или остави полето празно, ако не можеш да прецениш.</p>
       <button type="submit" className="action-button secondary" disabled={busy || !valid || value === saved}>
         {value === null && saved !== null ? "Премахни оценката" : "Запази оценката"}
       </button>
