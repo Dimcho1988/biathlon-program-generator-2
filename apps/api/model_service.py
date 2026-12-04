@@ -458,11 +458,13 @@ def speed_view(repository,alias,sport=None,*,duration_s=None,distance_m=None,spe
     offers = []
     if base_curve is not None and not model_error and not historical_calibration:
         first_day = window_start(today, training_curve.DAYS).isoformat()
-        if include_candidates or sport == "NordicSki":
+        use_training_fit = training_curve.supports_training_adjustment(sport)
+        if include_candidates or use_training_fit:
             rows = activities if include_candidates else [a for a in activities if a["local_date"] >= first_day]
-            offers = speed_candidate_offers(rows, sport, base_curve)
-            if sport == "NordicSki":
-                segment_reserve.attach(offers, inputs.get("segment_reserves", {}), base_curve)
+            offers = speed_candidate_offers(rows, sport, base_curve, retain_duration_evidence=use_training_fit)
+            if use_training_fit:
+                if sport == "NordicSki":
+                    segment_reserve.attach(offers, inputs.get("segment_reserves", {}), base_curve)
                 training_fit = training_curve.fit(base_curve, [g for g in offers if g["day"] >= first_day], tests,
                                                   mark_representatives=include_candidates)
                 tuned = training_curve.apply(base_curve, training_fit)
