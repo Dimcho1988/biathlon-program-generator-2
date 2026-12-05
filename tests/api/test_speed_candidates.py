@@ -123,3 +123,17 @@ def test_reserve_write_requires_current_selected_segment_and_valid_time(monkeypa
     assert segment_reserve.save(repository,"alias",body,"actor")["revision"] == 1
     assert requests[0]["p_payload"]["measured_speed_kmh"] == 20
     assert requests[0]["p_payload"]["reserve_s"] == 90
+
+
+def test_snow_ski_scans_exact_forty_second_window_without_a_lap():
+    stream = rows([8]*20+[26]*40+[8]*20)
+    p = duration(catalog(stream, "NordicSki"), 40)
+    assert (p["start_s"],p["end_s"],p["speed_kmh"]) == (20,60,26)
+    assert selected(catalog(stream, "CrossCountrySkiing"),40)["status"] == "CANDIDATE"
+    assert selected(catalog(stream, "RollerSki"),40) is None
+
+
+def test_running_fifteen_seconds_keeps_independent_repeat_rule():
+    assert selected(catalog(rows([22]*40)),15)["status"] == "OBSERVATION"
+    repeated = selected(catalog(rows([22]*15+[8]*12+[21]*15)),15)
+    assert repeated["status"] == "CANDIDATE" and repeated["repeat"]["start_s"] == 27

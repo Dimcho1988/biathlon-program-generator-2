@@ -22,7 +22,7 @@ export function SpeedCandidateList({model, canEdit, canReport = false, activityR
   const capped = cappedSports.has(model.sport.toLowerCase().replace(/[^a-z0-9]/g, ""));
   const groups = (model.candidate_activities ?? []).map(group => ({
     ...group,
-    points: group.points.filter(p => (!capped || p.training_representative === true) && !model.tests.some(t => t.payload.activity_ref === group.activity_ref
+    points: group.points.filter(p => (!capped || p.training_representative === true || p.regression_rejected === true) && !model.tests.some(t => t.payload.activity_ref === group.activity_ref
       && t.payload.start_s === p.start_s && t.payload.duration_s === p.duration_s)),
   })).filter(group => group.points.length);
   if (!groups.length && !message) return null;
@@ -46,9 +46,9 @@ export function SpeedCandidateList({model, canEdit, canReport = false, activityR
 
   return <section aria-label="Предложения от тренировки">
     <h3>Предложения от тренировки</h3>
-    {capped && <p>Показани са само отсечките, избрани за регресията: до 3 на активност.</p>}
+    {capped && <p>До 3 отсечки на активност участват в регресията. Изключените остават видими за отмяна.</p>}
     {groups.map(group => <details key={group.activity_ref} id={`candidate-${group.activity_ref}`} open={group.activity_ref === activityRef || undefined}>
-      <summary>{group.day} · {group.name} · {group.points.length} {group.points.length === 1 ? "отсечка" : "отсечки"}</summary>
+      <summary>{group.day} · {group.name} · {group.points.filter(p=>!p.regression_rejected).length} {group.points.filter(p=>!p.regression_rejected).length === 1 ? "отсечка" : "отсечки"}{group.points.some(p=>p.regression_rejected) && ` · изключени: ${group.points.filter(p=>p.regression_rejected).length}`}</summary>
       <p><Link href={`/activities/${group.activity_ref}`}>Отвори активността</Link></p>
       {group.points.map(p => {
         const id = [group.activity_ref, group.source_run_key, p.start_s, p.end_s, p.duration_s].join("-");
@@ -58,9 +58,9 @@ export function SpeedCandidateList({model, canEdit, canReport = false, activityR
             {p.difference_percent >= 0 ? "+" : ""}{speedNumber(p.difference_percent)}% спрямо кривата ({speedNumber(p.reference_kmh)} км/ч)</p>
           {p.status === "OBSERVATION" ? <p>Наблюдение · единично кратко усилие без потвърдено повторение.</p> : <>
             {p.duration_s <= 30 && p.repeat && <p>Второ усилие от {clockTime(p.repeat.start_s)} · {speedNumber(p.repeat.speed_kmh)} км/ч.</p>}
-            {p.training_representative &&
+            {(p.training_representative || p.regression_rejected) &&
               <SegmentReserve key={p.reserve_revision ?? 0} point={p} activity={group.activity_ref} source={group.source_run_key} canReport={canReport} sport={model.sport} />}
-            {canEdit && <button type="button" className="action-button secondary" disabled={busy || confirmed.includes(id)}
+            {canEdit && !p.regression_rejected && <button type="button" className="action-button secondary" disabled={busy || confirmed.includes(id)}
               onClick={() => accept(group.activity_ref, group.source_run_key, p.start_s, p.end_s, p.duration_s, id)}>
               {confirmed.includes(id) ? "Записан тест" : "Потвърди максимално усилие при съпоставими условия"}
             </button>}

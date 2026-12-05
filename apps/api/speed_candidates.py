@@ -5,7 +5,7 @@ import math
 
 import numpy as np
 
-from biathlon.training_curve import SCAN_DURATIONS as DURATIONS
+from biathlon.training_curve import SCAN_DURATIONS as DURATIONS, minimum_candidate_duration
 from vflat_b65.sports import is_nordic, supports_speed_load
 from .device_laps import catalog_laps
 from .speed_segments import finite
@@ -143,7 +143,10 @@ def summarize(shadow, catalog):
             v = block.averages(np.array([i]), t, threshold)[0]
             if np.isfinite(v) and (t not in by_duration or v > by_duration[t]["speed_kmh"]):
                 by_duration[t] = _record(block, i, t, v)
-    for t in sorted(set(DURATIONS) | {t for t in by_duration if t <= 30}):
+    # Keep the same summary schema so existing saved evidence stays usable.
+    floor = minimum_candidate_duration(sport)
+    scan_durations = set(DURATIONS) | ({floor} if floor else set())
+    for t in sorted(scan_durations | {t for t in by_duration if t <= 30}):
         point = _best_window(blocks, t, threshold)
         if point:
             by_duration[t] = point

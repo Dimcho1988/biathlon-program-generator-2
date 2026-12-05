@@ -7,7 +7,7 @@ import numpy as np
 from . import speed_duration
 from .sport_heart_rate import sport_key
 
-VERSION = "global-training-confirmed-day-weight-v6"
+VERSION = "global-training-duration-exclusion-v7"
 DAYS = 60
 BASE_WEIGHT = 10.
 CONFIRMED_DAY_WEIGHT = 3.
@@ -22,6 +22,13 @@ def supports_training_adjustment(sport):
     from vflat_b65.sports import is_running, is_snow_ski
 
     return is_running(sport) or is_snow_ski(sport) or sport_key(sport) in {"rollerski", "rollerskiing"}
+
+
+def minimum_candidate_duration(sport):
+    """Only automatic training evidence is filtered, never maximal tests."""
+    from vflat_b65.sports import is_running, is_snow_ski
+
+    return 40 if is_snow_ski(sport) else 15 if is_running(sport) else 0
 
 
 def _activity_representatives(points):
@@ -55,7 +62,7 @@ def _cluster(group):
 
 
 class Evidence:
-    def __init__(self, groups, tests, *, mark_representatives=False):
+    def __init__(self, groups, tests, *, mark_representatives=False, minimum_duration_s=0):
         test_refs = {t.get("activity_ref") for t in tests if t.get("activity_ref")}
         manual_dates = {t.get("day") for t in tests if t.get("source") == "MANUAL"}
         sessions = {}
@@ -64,7 +71,8 @@ class Evidence:
             if ref in test_refs or day in manual_dates:
                 continue
             for point in group["points"]:
-                if point["status"] == "CANDIDATE":
+                if (point["status"] == "CANDIDATE" and point["duration_s"] >= minimum_duration_s
+                        and point.get("regression_rejected") is not True):
                     windows = sessions.setdefault((day, ref), {})
                     key = (point["start_s"], point["end_s"], point["duration_s"])
                     if key not in windows or point["speed_kmh"] > windows[key]["speed_kmh"]:
@@ -133,8 +141,9 @@ class Evidence:
         shrink = total/(BASE_WEIGHT+total)
         return center, mean*shrink, slope*shrink
 
-def fit(base, groups, tests, *, mark_representatives=False):
-    evidence = Evidence(groups, tests, mark_representatives=mark_representatives)
+def fit(base, groups, tests, *, mark_representatives=False, minimum_duration_s=0):
+    evidence = Evidence(groups, tests, mark_representatives=mark_representatives,
+                        minimum_duration_s=minimum_duration_s)
     if not evidence.days:
         return None
     d, D = min(evidence.durations), max(evidence.durations)

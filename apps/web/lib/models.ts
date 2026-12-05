@@ -104,7 +104,7 @@ export interface FunctionalProfile {
   training_context:{source:string;unit?:"EQUIVALENT_MINUTES";zones:Array<{zone:string;weekly_minutes:number|null;share_percent:number|null}>;interpretation:"ASSOCIATION_ONLY";hypotheses:string[]};warnings:string[];
 }
 export interface SpeedCandidate {
-  training_representative?:boolean; regression_confirmed?:boolean; reserve_revision?:number; reserve_s?:number;
+  training_representative?:boolean; regression_confirmed?:boolean; regression_rejected?:boolean; reserve_revision?:number; reserve_s?:number;
   estimated_duration_s?:number; estimated_speed_kmh?:number;
   start_s:number; end_s:number; duration_s:number; speed_kmh:number; reference_kmh:number;
   difference_percent:number; coverage_percent:number; status:"CANDIDATE"|"OBSERVATION";

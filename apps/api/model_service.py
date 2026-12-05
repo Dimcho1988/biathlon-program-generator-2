@@ -469,7 +469,8 @@ def speed_view(repository,alias,sport=None,*,duration_s=None,distance_m=None,spe
             if use_training_fit:
                 segment_reserve.attach(offers, inputs.get("segment_reserves", {}), base_curve, sport=sport)
                 training_fit = training_curve.fit(base_curve, [g for g in offers if g["day"] >= first_day], tests,
-                                                  mark_representatives=include_candidates)
+                                                  mark_representatives=include_candidates,
+                                                  minimum_duration_s=training_curve.minimum_candidate_duration(sport))
                 tuned = training_curve.apply(base_curve, training_fit)
                 tuned, extrapolation = training_curve.extrapolate(tuned, training_fit, tests)
                 if extrapolation:

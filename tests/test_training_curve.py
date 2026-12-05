@@ -237,3 +237,21 @@ def test_weighted_slope_and_intercept_use_the_same_day_weights():
     shrink = 5/15
     assert fitted_slope == pytest.approx(slope*shrink)
     assert offset == pytest.approx((intercept+slope*center)*shrink)
+
+
+@pytest.mark.parametrize("sport,floor", [("NordicSki",40),("CrossCountrySkiing",40),("Run",15),("TrailRun",15),("RollerSki",0)])
+def test_training_floor_is_inclusive_and_rejected_points_are_removed_before_fitting(sport, floor):
+    base = model()
+    a, b, c = (group(base, i, .04, t) for i, t in enumerate((max(11, floor-1), max(12,floor),60),1))
+    c["points"][0].update(regression_confirmed=True, regression_rejected=True)
+    assert training_curve.minimum_candidate_duration(sport) == floor
+    result = training_curve.fit(base, [a,b,c], [], minimum_duration_s=floor, mark_representatives=True)
+    assert result["fit_point_count"] == (1 if floor else 2)
+    assert result["confirmed_points"] == 0
+    assert result["observed_duration_s"][-1] == max(12,floor)
+    assert not c["points"][0].get("training_representative")
+    assert c["points"][0]["regression_confirmed"] is True
+    c["points"][0]["regression_rejected"] = False
+    restored = training_curve.fit(base, [a,b,c], [], minimum_duration_s=floor)
+    assert restored["confirmed_points"] == 1
+    assert restored["effective_training_weight"] == result["effective_training_weight"]+3

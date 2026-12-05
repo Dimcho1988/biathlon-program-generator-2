@@ -20,11 +20,14 @@ class SegmentReserveInput(Strict):
     sport: str = Field(default="NordicSki", min_length=1, max_length=40)
     skip_activity: bool = False
     regression_confirmed: bool | None = Field(default=None, strict=True)
+    regression_rejected: bool | None = Field(default=None, strict=True)
 
     @model_validator(mode="after")
     def valid_segment(self):
-        if self.skip_activity and (self.reserve_s is not None or self.regression_confirmed is not None):
+        if self.skip_activity and (self.reserve_s is not None or self.regression_confirmed is not None or self.regression_rejected is not None):
             raise ValueError("An activity skip cannot contain a reserve")
+        if self.regression_rejected is not None and (self.reserve_s is not None or self.regression_confirmed is not None):
+            raise ValueError("Exclusion and reserve edits are separate actions")
         if self.end_s-self.start_s < self.duration_s:
             raise ValueError("Invalid recorded segment")
         if self.reserve_s is not None and self.duration_s-self.reserve_s < 10:
@@ -51,6 +54,8 @@ def attach(offers, entries, base, *, sport=None):
             if (saved.get("source_run_key") != g["source_run_key"]
                     or (sport is not None and saved.get("sport") != sport)):
                 continue
+            if saved.get("regression_rejected") is True:
+                p["regression_rejected"] = True
             if saved.get("regression_confirmed") is True:
                 p["regression_confirmed"] = True
             if type(seconds) is not int or seconds < 0:
@@ -75,13 +80,18 @@ def save(repository, alias, body, actor):
     view = speed_view(repository, alias, body.sport, include_candidates=True, _reserve_only=True)
     point = next((p for group in view["candidate_activities"]
                   if group["activity_ref"] == body.activity_ref and group["source_run_key"] == body.expected_source_run_key
-                  for p in group["points"] if p.get("training_representative")
+                  for p in group["points"] if (p.get("training_representative")
+                      or body.regression_rejected is not None and p.get("regression_rejected"))
                   and (p["start_s"], p["end_s"], p["duration_s"]) == (body.start_s, body.end_s, body.duration_s)), None)
     if point is None:
         raise HTTPException(409, "Segment is no longer a training representative")
     payload = {"sport": body.sport, "activity_ref": body.activity_ref, "source_run_key": body.expected_source_run_key,
                "start_s": body.start_s, "end_s": body.end_s, "duration_s": body.duration_s,
                "measured_speed_kmh": point["speed_kmh"], "reserve_s": body.reserve_s}
+    if body.regression_rejected is not None:
+        # Keep prior responses, so undo restores the same evidence.
+        payload["regression_rejected"] = body.regression_rejected
+        payload["reserve_s"] = point.get("reserve_s")
     confirmed = body.regression_confirmed
     if confirmed is None and point.get("regression_confirmed") is True:
         # Older clients editing reserve do not silently clear a confirmation.
@@ -112,7 +122,8 @@ def skip_key(ref):
 
 def is_answered(payload, source):
     return payload.get("source_run_key") == source and (
-        type(payload.get("reserve_s")) is int or payload.get("regression_confirmed") is True)
+        type(payload.get("reserve_s")) is int or payload.get("regression_confirmed") is True
+        or payload.get("regression_rejected") is True)
 
 
 def unresolved(cards, entries):
