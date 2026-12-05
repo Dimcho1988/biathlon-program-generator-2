@@ -139,8 +139,13 @@ def test_nutrition_payload_fits_budget_with_large_training_evidence_without_netw
     assert len(json.dumps(payload, ensure_ascii=False).encode()) < 64 * 1024
     assert "Текущото искане е за хранене" in payload["instructions"]
     schema = payload["tools"][0]["parameters"]["properties"]
-    assert schema["query"]["properties"]["kind"]["enum"] == ["energy", "day"]
-    assert schema["query"]["properties"]["input_kind"] == {"type": "null"}
+    assert schema["message"]["required"] == ["meals", "summary"]
+    assert schema["query"] == {"type": "null"}
+    discovery = provider._payload(messages, {**metadata, "results": [], "completed_queries": []},
+                                  {"read": ["energy", "day"]})
+    query_schema = discovery["tools"][0]["parameters"]["properties"]["query"]["properties"]
+    assert query_schema["kind"]["enum"] == ["energy", "day"]
+    assert query_schema["input_kind"] == {"type": "null"}
     assert schema["command"] == {"type": "null"}
     assert "MANAGEMENT_PROFILE" not in payload["instructions"]
 
