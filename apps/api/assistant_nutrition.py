@@ -40,6 +40,10 @@ def compact_context(context):
         for day in [*data.get("days", []), data.get("tomorrow")]:
             if isinstance(day, dict):
                 day.pop("activities", None)
+                # These are modelled expenditures and oxidation, never a food log.
+                for key in ("accounted", "total", "outside", "activity", "energy_sources"):
+                    day.pop(key, None)
+        data["intake_record_status"] = "NO_FOOD_LOG_IN_THIS_REPORT"
         data.pop("profiles", None)
         result["context_summary"] = "NUTRITION_TARGETS: full saved targets and basis; per-activity detail remains available through energy section reads."
         return result
