@@ -324,7 +324,7 @@ nutrition_basis.food_preferences и вече дадените от потреб�
 При липсващи цели дай общ хранителен ориентир без измислени лични количества.
 Провери алергиите; не питай повторно за вече уточненото. Дай познати храни,
 грамажи с уточнение сурово/сготвено, приблизителни kcal и макронутриенти по
-хранения и общо. Включи напитките и храната около тренировките в дневния сбор.
+хранения и общо. Включи напитките и храната около тренировките в дневния сбор. Данните за енергоразход и окисление не показват какво е изядено.
 Свери сборовете с целта. Количествата не са проверени по хранителна база;
 не твърди измерена точност. Не назначавай автоматичен дефицит или диета на дете.
 Предложенията за зареждане се приемат в /energy#race-preparation; само ACCEPTED
@@ -698,6 +698,12 @@ class ScriptedAssistantProvider:
         }}
 
 
+def _requests_menu(messages):
+    text = str(messages[-1].get("content", "")).lower() if messages else ""
+    return (re.search(r"меню|\bям\b|хранителен режим", text)
+            and not re.search(r"без меню|не (?:искам|включвай) меню", text))
+
+
 class OpenAIAssistantProvider:
     def __init__(self, config: OpenAIProviderConfig, *, client: httpx.Client | None = None,
                  budget: AssistantBudget | None = None):
@@ -796,13 +802,10 @@ class OpenAIAssistantProvider:
                     query_schema["input_kind"] = {"type": "null"}
                 else:
                     reply_tool["parameters"]["properties"]["query"] = {"type": "null"}
-        user_text = str(messages[-1].get("content", "")).lower() if messages else ""
-        wants_menu = re.search(r"меню|\bям\b|хранителен режим", user_text)
         ready_targets = nutrition_turn and any(isinstance((row.get("targets") or {}).get("kcal"), (int, float))
                             for item in results if item.get("query_kind") == "energy" and isinstance(item.get("data"), dict)
                             for row in (item.get("data") or {}).get("days", []))
-        menu_answer = bool(wants_menu and ready_targets
-                           and not re.search(r"без меню|не (?:искам|включвай) меню", user_text))
+        menu_answer = bool(ready_targets and _requests_menu(messages))
         if menu_answer:
             fields = reply_tool["parameters"]["properties"]
             fields["message"] = {"type": "object", "additionalProperties": False,
@@ -900,6 +903,23 @@ class OpenAIAssistantProvider:
         return payload
 
     def complete(self, messages: list[dict], context: dict, capabilities: dict) -> dict:
+        # A single daily target may omit the plan (especially on the current day).
+        # Request that saved day through the normal permission-checked read path.
+        if (context.get("answer_focus") == "nutrition" and _requests_menu(messages)
+                and "day" in capabilities.get("read", []) and not context.get("final_answer_only")):
+            results = context.get("results", [])
+            for item in results:
+                if item.get("query_kind") != "energy" or not isinstance(item.get("data"), dict):
+                    continue
+                days = item["data"].get("days") or []
+                if len(days) != 1:
+                    continue
+                day = days[0].get("day")
+                forecast = (days[0].get("nutrition_basis") or {}).get("forecast") or {}
+                if (day and not forecast.get("sessions") and forecast.get("source") != "PLANNED_REST"
+                        and not any(q.get("kind") == "day" and q.get("date") == day
+                                    for q in context.get("completed_queries", []))):
+                    return {"query": {"kind": "day", "date": day}, "usage": {"model_calls": 0}}
         timeout_seconds = self.request_timeout(context)
         with timed_stage("assistant_payload"):
             payload = self._payload(messages, context, capabilities)
