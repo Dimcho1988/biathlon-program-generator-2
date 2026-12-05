@@ -19,7 +19,7 @@ it("links to the exact activity and hides it after a persisted skip", async () =
       activity_ref: "act_test", source_run_key: "source", sport: "Run", day: "2026-12-04",
       name: "Бягане", points: [{start_s: 30, end_s: 150, duration_s: 120}],
     }]} />));
-    expect(container.querySelector("a")?.getAttribute("href")).toBe("/speed?sport=Run&activity_ref=act_test#candidate-act_test");
+    expect(container.querySelector("a")?.getAttribute("href")).toBe("/speed?sport=Run&activity_ref=act_test&notice=reserve#candidate-act_test");
     await act(async () => container.querySelector("button")?.click());
     expect(saveModel).toHaveBeenCalledWith("segment-reserve", expect.objectContaining({
       activity_ref: "act_test", sport: "Run", skip_activity: true, reserve_s: null,

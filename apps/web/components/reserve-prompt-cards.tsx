@@ -22,7 +22,7 @@ export function ReservePromptCards({prompts}: {prompts: ReservePrompt[]}) {
   const card = prompts.find(p => p.points.length && !hidden.includes(p.activity_ref));
   if (!card) return null;
   const n = card.points.length;
-  const href = `/speed?${new URLSearchParams({sport: card.sport, activity_ref: card.activity_ref})}#candidate-${encodeURIComponent(card.activity_ref)}`;
+  const href = `/speed?${new URLSearchParams({sport: card.sport, activity_ref: card.activity_ref, notice: "reserve"})}#candidate-${encodeURIComponent(card.activity_ref)}`;
   async function skip(card: ReservePrompt) {
     setBusy(true);
     setMessage("");
@@ -40,10 +40,10 @@ export function ReservePromptCards({prompts}: {prompts: ReservePrompt[]}) {
   }
   return <aside aria-label="Известие за резерв" className="card">
     <strong>{n === 1 ? "Остава една отсечка за оценка" : `Остават ${n} отсечки за оценка`}</strong>
-    <p>{card.day} · {card.name}. Имаше ли резерв?</p>
+    <p>{card.day} · {card.name}. Провери отсечките и оцени резерва си в секунди.</p>
     <Link href={href} className="action-button secondary">Оцени {n === 1 ? "отсечката" : "отсечките"}</Link>{" "}
     <button type="button" className="action-button secondary" disabled={busy} onClick={() => void skip(card)}>
-      Пропусни
+      Пропусни известието
     </button>
     {message && <p role="status">{message}</p>}
     <p><Link href="/notifications">Всички известия</Link></p>

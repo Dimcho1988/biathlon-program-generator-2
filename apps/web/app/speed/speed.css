@@ -21,3 +21,12 @@
 .speed-page #speed-tests{scroll-margin-top:24px}
 .speed-page input:focus-visible,.speed-page select:focus-visible,.speed-page button:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
 @media(max-width:640px){.speed-page{padding:16px}.speed-test-editor{padding:14px}.speed-range-controls{grid-template-columns:1fr}.speed-test-editor .model-controls>label{width:100%}.speed-test-editor .model-controls input{box-sizing:border-box;width:100%}.speed-selection-result{padding:0 12px}.speed-page h1{font-size:clamp(2rem,8vw,3.4rem)}}
+.speed-page details > summary {cursor:pointer;font-weight:600}
+.speed-page .curve-legend {display:flex;flex-wrap:wrap;gap:.5rem 1.25rem;opacity:1}
+.curve-key,.test-key {display:inline-block;vertical-align:middle}
+.curve-key {width:1.5rem;border-top:3px solid var(--accent,#41b88c)}
+.curve-key.dosing {border-top:3px dashed #a152d0}
+.test-key {width:.6rem;height:.6rem;border-radius:50%;background:#ef9c45}
+.speed-page tr[aria-current=true] {background:color-mix(in srgb,var(--accent) 14%,transparent)}
+.speed-page .speed-proposal {border-top:1px solid #8885;padding:.5rem 0 1rem}
+.speed-proposals > details {margin:1rem 0}

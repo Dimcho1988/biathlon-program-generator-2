@@ -247,15 +247,15 @@ it("shows automatic offers with a confirm action only for eligible points and ed
   const point={start_s:60,end_s:80,duration_s:20,speed_kmh:22,reference_kmh:21,difference_percent:4.76,coverage_percent:100};
   const group={activity_ref:ref,source_run_key:"a".repeat(64),day:"2026-09-10",name:"Интервали"};
   function page(status:"CANDIDATE"|"OBSERVATION",canEdit:boolean){
-    return renderToStaticMarkup(<SpeedModelPanel model={{...model,candidate_activities:[{...group,points:[{...point,status}]}]}} canEdit={canEdit}/>);
+    return renderToStaticMarkup(<SpeedModelPanel model={{...model,candidate_activities:[{...group,points:[{...point,status,training_representative:true}]}]}} canEdit={canEdit}/>);
   }
-  expect(page("CANDIDATE",true)).toContain("Потвърди максимално усилие");
-  expect(page("CANDIDATE",false)).not.toContain("Потвърди максимално усилие");
+  expect(page("CANDIDATE",true)).toContain("Запиши като максимален тест");
+  expect(page("CANDIDATE",false)).not.toContain("Запиши като максимален тест");
   expect(page("OBSERVATION",true)).toContain("единично кратко усилие");
-  expect(page("OBSERVATION",true)).not.toContain("Потвърди максимално усилие");
+  expect(page("OBSERVATION",true)).not.toContain("Запиши като максимален тест");
 });
 
-it("shows the reserve question only to the athlete on selected NordicSki segments and preserves the measurement",()=>{
+it("shows the reserve question only to the athlete on selected running and NordicSki segments and preserves the measurement",()=>{
   const point={start_s:0,end_s:1220,duration_s:1200,speed_kmh:20,reference_kmh:20,
     coverage_percent:100,difference_percent:0,status:"CANDIDATE" as const,training_representative:true,reserve_s:30};
   const page=(sport:string,owner:boolean,representative:boolean)=>renderToStaticMarkup(<SpeedModelPanel
@@ -267,7 +267,22 @@ it("shows the reserve question only to the athlete on selected NordicSki segment
   expect(athlete).toContain(clockTime(1200));
   expect(athlete).toContain(clockTime(1170));
   expect(page("NordicSki",false,true)).toContain("Оценка на състезателя");
-  for(const other of [page("NordicSki",false,true),page("NordicSki",true,false),page("Run",true,true)]) {
+  expect(page("Run",true,true)).toContain("С колко секунди по-бързо");
+  for(const other of [page("NordicSki",false,true),page("NordicSki",true,false),page("Run",false,true)]) {
     expect(other).not.toContain("С колко секунди по-бързо");
   }
+});
+
+it("opens both disclosures for a notification and keeps proposals compact on the main screen",()=>{
+  const candidate = {status:"CANDIDATE" as const, training_representative:true, start_s:0, end_s:60,
+    duration_s:60, speed_kmh:20, reference_kmh:19, difference_percent:5, coverage_percent:100};
+  const activity = {activity_ref:ref, source_run_key:"example", day:"2026-12-05", name:"Intervals", points:[candidate]};
+  const page = (activityRef?:string) => renderToStaticMarkup(<SpeedModelPanel model={{...model,
+    candidate_activities:[activity]}} canEdit canReport activityRef={activityRef}/>);
+  expect(page()).not.toMatch(/class="history-section speed-proposals" open/);
+  const opened = page(ref);
+  expect(opened).toMatch(/class="history-section speed-proposals" open/);
+  expect(opened).toContain(`id="candidate-${ref}" open`);
+  expect(opened).toContain("Отхвърли отсечката");
+  expect(opened).toContain("Запиши като максимален тест");
 });

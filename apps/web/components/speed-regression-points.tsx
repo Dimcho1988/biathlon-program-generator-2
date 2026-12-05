@@ -14,7 +14,7 @@ const positive = (value: unknown): value is number =>
 export function regressionPoints(model: Pick<SpeedModel, "candidate_activities" | "training_adjustment">): RegressionPoint[] {
   if (!model.training_adjustment) return [];
   return (model.candidate_activities ?? []).flatMap(group => group.points.flatMap(point => {
-    if (point.status !== "CANDIDATE" || point.training_representative !== true
+    if (point.status !== "CANDIDATE" || point.regression_rejected || point.training_representative !== true
         || !positive(point.duration_s) || !positive(point.speed_kmh)) return [];
     const shifted = positive(point.reserve_s) && positive(point.estimated_duration_s)
       && positive(point.estimated_speed_kmh);

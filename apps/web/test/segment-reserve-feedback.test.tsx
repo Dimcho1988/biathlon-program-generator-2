@@ -81,7 +81,7 @@ it("excludes a point and offers undo without editing the saved reserve", async (
   vi.mocked(saveModel).mockResolvedValueOnce({saved:true, revision:6}).mockResolvedValueOnce({saved:true, revision:7});
   await act(async () => root.render(<SegmentReserve point={point} sport="Run" activity="candidate" source="revision" canReport />));
   const button = () => host.querySelector<HTMLButtonElement>('button[type="button"]')!;
-  expect(button().textContent).toBe("Изключи от регресията");
+  expect(button().textContent).toBe("Отхвърли отсечката");
   await act(async () => button().click());
   expect(saveModel).toHaveBeenLastCalledWith("segment-reserve",
     expect.objectContaining({reserve_s:null, regression_rejected:true, expected_revision:5}));

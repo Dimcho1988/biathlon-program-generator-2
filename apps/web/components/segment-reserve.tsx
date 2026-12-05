@@ -63,7 +63,8 @@ export function SegmentReserve({point, activity, source, canReport, sport = "Nor
   return <>
     {excluded && <p>Изключена от регресията. Тренировката е запазена.</p>}
     {!excluded && estimate !== null && <p>Оценка на състезателя при максимално усилие · {clockTime(estimate)} · {speedNumber(point.speed_kmh * point.duration_s / estimate)} км/ч Vflat · резерв {saved} сек.</p>}
-    {!excluded && savedConfirmation && <p>Потвърдена тренировъчна отсечка за регресията. Не е максимален тест.</p>}
+    {!excluded && savedConfirmation && <p>Потвърдена за регресията.</p>}
+    {!excluded && !savedConfirmation && <p>Участва автоматично в регресията.</p>}
     {canReport && !excluded && <form className="model-controls" onSubmit={submit}>
       <label>С колко секунди по-бързо можеш да изминеш същата отсечка днес при максимално усилие и същите условия?
         <input type="number" min={0} max={point.duration_s - 10} step={1} value={seconds}
@@ -73,14 +74,14 @@ export function SegmentReserve({point, activity, source, canReport, sport = "Nor
       <label><input type="checkbox" checked={confirmed} onChange={event => setConfirmed(event.target.checked)} />
         Потвърждавам, че отсечката е представителна за формата ми при сравними условия.
       </label>
-      <p>Потвърждението дава по-голяма тежест в регресията, без да записва максимален тест.</p>
+      <p>Резервът в секунди коригира оценката за време и скорост.</p>
       <button type="submit" className="action-button secondary" disabled={busy || !valid || !changed}>
-        {busy ? "Записва се…" : "Запази"}
+        {busy ? "Записва се…" : confirmed && !savedConfirmation ? "Потвърди за регресията" : "Запази промените"}
       </button>
     </form>}
     {canReport && <button type="button" className="action-button secondary" disabled={busy}
       onClick={() => void toggleExclusion()}>
-      {excluded ? "Отмени изключването" : "Изключи от регресията"}
+      {excluded ? "Отмени изключването" : "Отхвърли отсечката"}
     </button>}
     {message && <p role="status">{message}</p>}
   </>;

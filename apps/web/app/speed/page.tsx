@@ -25,7 +25,7 @@ export default async function SpeedPage({searchParams}:{searchParams:Promise<{sp
   }catch(error){return <ErrorState message={error instanceof Error?error.message:"Скоростният модел временно не е достъпен."} retryAvailable retryHref="/speed"/>;}
   return <main className="activities-page speed-page"><h1>Скорост, пулс и продължителност</h1><p>{access.displayName}</p>{access.isOwner && access.actorUserId && !q.activity_ref &&
     <Suspense fallback={null}><ReservePromptNotice alias={access.athleteAlias} actor={access.actorUserId} sport={model.sport}/></Suspense>}
-    {q.notice === "reserve" && q.activity_ref && !model.candidate_activities?.some(group => group.activity_ref === q.activity_ref && group.points.some(point => point.training_representative)) &&
+    {q.notice === "reserve" && q.activity_ref && !model.candidate_activities?.some(group => group.activity_ref === q.activity_ref && group.points.some(point => point.training_representative || point.regression_rejected)) &&
       <p role="status">Отсечките от тази покана вече не са налични за оценка.</p>}
     {model.preparation?.status === "UPDATING" && <aside className="card" aria-label="Обновяване на кривата">
       <p role="status">Кривата се обновява във фонов режим. Показваме последната готова версия.</p>

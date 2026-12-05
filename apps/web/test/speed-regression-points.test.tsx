@@ -10,6 +10,7 @@ const fixture={training_adjustment:{days:1,window_days:60,point_count:9,base_wei
   activity_ref:"act_test",source_run_key:"source",day:"2026-12-04",name:"Пробна тренировка",
   points:[base,{...base,start_s:160,end_s:310,reserve_s:0},
     {...base,start_s:320,end_s:470,reserve_s:2,estimated_duration_s:118,estimated_speed_kmh:24*120/118},
+    {...base,start_s:473,end_s:495,regression_rejected:true},
     {...base,start_s:500,end_s:650,training_representative:false},
     {...base,start_s:660,end_s:810,status:"OBSERVATION"} as SpeedCandidate],
 }]};

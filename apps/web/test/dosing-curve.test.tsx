@@ -74,3 +74,15 @@ it("explains missing support without inventing a third curve",async()=>{
   expect(container.textContent).toContain("едновременно съпоставим индекс и активен максимален тест");
   expect(container.querySelector('svg')).toBeNull();
 });
+
+it("compares both curves at the same time on differing logarithmic grids without extrapolating",async()=>{
+  const {dosingAtDuration} = await import("../lib/dosing-at-duration");
+  const middle = Math.sqrt(60 * 1200);
+  const value = dosingAtDuration(dose.points, middle)!;
+  expect(value.index_speed_kmh).toBeCloseTo(16);
+  expect(value.test_speed_kmh).toBeCloseTo(19);
+  expect(value.speed_kmh).toBeCloseTo(.3 * 16 + .7 * 19);
+  expect(dosingAtDuration(dose.points, 60)).toBe(dose.points[0]);
+  expect(dosingAtDuration(dose.points, 59)).toBeNull();
+  expect(dosingAtDuration(dose.points, 1201)).toBeNull();
+});

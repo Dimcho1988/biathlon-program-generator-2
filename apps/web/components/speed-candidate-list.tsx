@@ -44,15 +44,15 @@ export function SpeedCandidateList({model, canEdit, canReport = false, activityR
     }
   }
 
-  return <section aria-label="Предложения от тренировки">
-    <h3>Предложения от тренировки</h3>
-    {capped && <p>До 3 отсечки на активност участват в регресията. Изключените остават видими за отмяна.</p>}
+  return <details className="history-section speed-proposals" open={groups.some(g => g.activity_ref === activityRef) || undefined}>
+    <summary>Предложения от тренировки · {groups.length} {groups.length === 1 ? "активност" : "активности"}</summary>
+    {capped && <p>За всяка активност се включват до 3 отсечки. Отсечките за деня си поделят общо тегло 1. Ако потвърдиш отсечка, потвърдените за деня си поделят още 2.</p>}
     {groups.map(group => <details key={group.activity_ref} id={`candidate-${group.activity_ref}`} open={group.activity_ref === activityRef || undefined}>
       <summary>{group.day} · {group.name} · {group.points.filter(p=>!p.regression_rejected).length} {group.points.filter(p=>!p.regression_rejected).length === 1 ? "отсечка" : "отсечки"}{group.points.some(p=>p.regression_rejected) && ` · изключени: ${group.points.filter(p=>p.regression_rejected).length}`}</summary>
       <p><Link href={`/activities/${group.activity_ref}`}>Отвори активността</Link></p>
       {group.points.map(p => {
         const id = [group.activity_ref, group.source_run_key, p.start_s, p.end_s, p.duration_s].join("-");
-        return <div key={id}>
+        return <div key={id} className="speed-proposal">
           <p><strong>{clockTime(p.duration_s)} · {speedNumber(p.speed_kmh)} км/ч Vflat</strong><br/>
             {clockTime(p.start_s)}–{clockTime(p.end_s)} от началото · {speedNumber(p.coverage_percent)}% покритие<br/>
             {p.difference_percent >= 0 ? "+" : ""}{speedNumber(p.difference_percent)}% спрямо кривата ({speedNumber(p.reference_kmh)} км/ч)</p>
@@ -62,12 +62,12 @@ export function SpeedCandidateList({model, canEdit, canReport = false, activityR
               <SegmentReserve key={p.reserve_revision ?? 0} point={p} activity={group.activity_ref} source={group.source_run_key} canReport={canReport} sport={model.sport} />}
             {canEdit && !p.regression_rejected && <button type="button" className="action-button secondary" disabled={busy || confirmed.includes(id)}
               onClick={() => accept(group.activity_ref, group.source_run_key, p.start_s, p.end_s, p.duration_s, id)}>
-              {confirmed.includes(id) ? "Записан тест" : "Потвърди максимално усилие при съпоставими условия"}
+              {confirmed.includes(id) ? "Записан тест" : "Запиши като максимален тест при съпоставими условия"}
             </button>}
           </>}
         </div>;
       })}
     </details>)}
     {message && <p role="status">{message}</p>}
-  </section>;
+  </details>;
 }
