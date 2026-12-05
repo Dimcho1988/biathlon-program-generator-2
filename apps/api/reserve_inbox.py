@@ -3,7 +3,7 @@ from fastapi import HTTPException
 
 from .model_service import ModelStore
 from .oauth_store import PersistentStoreFailure
-from .segment_reserve import key, skip_key
+from .segment_reserve import is_answered, key, skip_key
 
 PAGE_SIZE = 30
 
@@ -11,8 +11,7 @@ PAGE_SIZE = 30
 def with_status(card, entries):
     ref, source = card["activity_ref"], card["source_run_key"]
     responses = [entries.get(key(ref, p), {}).get("payload") or {} for p in card["points"]]
-    answered = sum(response.get("source_run_key") == source and type(response.get("reserve_s")) is int
-                   for response in responses)
+    answered = sum(is_answered(response, source) for response in responses)
     skipped = (entries.get(skip_key(ref), {}).get("payload") or {}).get("skip_activity") is True
     if answered == len(card["points"]):
         status = "answered"

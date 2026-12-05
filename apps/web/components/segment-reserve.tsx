@@ -12,23 +12,29 @@ export function SegmentReserve({point, activity, source, canReport, sport = "Nor
   const [seconds, setSeconds] = useState(point.reserve_s?.toString() ?? "");
   const [saved, setSaved] = useState(point.reserve_s ?? null);
   const [revision, setRevision] = useState(point.reserve_revision ?? 0);
+  const [confirmed, setConfirmed] = useState(point.regression_confirmed === true);
+  const [savedConfirmation, setSavedConfirmation] = useState(point.regression_confirmed === true);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const estimate = saved === null ? null : point.duration_s - saved;
   const value = seconds.trim() === "" ? null : Number(seconds);
   const valid = value === null || (Number.isInteger(value) && value >= 0 && point.duration_s - value >= 10);
+  const changed = value !== saved || confirmed !== savedConfirmation;
   async function submit(event: React.FormEvent) {
     event.preventDefault();
-    if (!valid || busy || value === saved) return;
+    if (!valid || busy || !changed) return;
     setBusy(true);
     setMessage("");
     try {
       const result = await saveModel("segment-reserve", {sport, activity_ref: activity, start_s: point.start_s,
         end_s: point.end_s, duration_s: point.duration_s, expected_source_run_key: source,
-        expected_revision: revision, reserve_s: value});
+        expected_revision: revision, reserve_s: value, regression_confirmed: confirmed});
       setRevision(result.revision);
       setSaved(value);
-      setMessage(value === null ? "Оценката е премахната." : "Оценката е записана.");
+      setSavedConfirmation(confirmed);
+      setMessage(confirmed && !savedConfirmation ? "Отсечката е потвърдена за регресията."
+        : !confirmed && savedConfirmation ? "Потвърждението за регресията е отменено."
+        : value === null ? "Оценката е премахната." : "Оценката е записана.");
       startTransition(() => router.refresh());
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Записването не завърши.");
@@ -38,14 +44,19 @@ export function SegmentReserve({point, activity, source, canReport, sport = "Nor
   }
   return <>
     {estimate !== null && <p>Оценка на състезателя при максимално усилие · {clockTime(estimate)} · {speedNumber(point.speed_kmh * point.duration_s / estimate)} км/ч Vflat · резерв {saved} сек.</p>}
+    {savedConfirmation && <p>Потвърдена тренировъчна отсечка за регресията. Не е максимален тест.</p>}
     {canReport && <form className="model-controls" onSubmit={submit}>
       <label>С колко секунди по-бързо можеш да изминеш същата отсечка днес при максимално усилие и същите условия?
         <input type="number" min={0} max={point.duration_s - 10} step={1} value={seconds}
           onChange={event => setSeconds(event.target.value)} placeholder="Секунди" />
       </label>
       <p>{/(ski|roller)/i.test(sport) && "Оцени времето без изключените спускания. "}Въведи 0 при максимално усилие или остави полето празно, ако не можеш да прецениш.</p>
-      <button type="submit" className="action-button secondary" disabled={busy || !valid || value === saved}>
-        {busy ? "Записва се…" : value === null && saved !== null ? "Премахни оценката" : "Запази оценката"}
+      <label><input type="checkbox" checked={confirmed} onChange={event => setConfirmed(event.target.checked)} />
+        Потвърждавам, че отсечката е представителна за формата ми при сравними условия.
+      </label>
+      <p>Потвърждението дава по-голяма тежест в регресията, без да записва максимален тест.</p>
+      <button type="submit" className="action-button secondary" disabled={busy || !valid || !changed}>
+        {busy ? "Записва се…" : "Запази"}
       </button>
       {message && <p role="status">{message}</p>}
     </form>}

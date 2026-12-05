@@ -19,10 +19,11 @@ class SegmentReserveInput(Strict):
     reserve_s: int | None = Field(ge=0, strict=True)
     sport: str = Field(default="NordicSki", min_length=1, max_length=40)
     skip_activity: bool = False
+    regression_confirmed: bool | None = Field(default=None, strict=True)
 
     @model_validator(mode="after")
     def valid_segment(self):
-        if self.skip_activity and self.reserve_s is not None:
+        if self.skip_activity and (self.reserve_s is not None or self.regression_confirmed is not None):
             raise ValueError("An activity skip cannot contain a reserve")
         if self.end_s-self.start_s < self.duration_s:
             raise ValueError("Invalid recorded segment")
@@ -48,8 +49,11 @@ def attach(offers, entries, base, *, sport=None):
             saved = entry["payload"]
             seconds = saved.get("reserve_s")
             if (saved.get("source_run_key") != g["source_run_key"]
-                    or (sport is not None and saved.get("sport") != sport)
-                    or type(seconds) is not int or seconds < 0):
+                    or (sport is not None and saved.get("sport") != sport)):
+                continue
+            if saved.get("regression_confirmed") is True:
+                p["regression_confirmed"] = True
+            if type(seconds) is not int or seconds < 0:
                 continue
             estimated = p["duration_s"]-seconds
             if not base.times[0] <= estimated <= base.times[-1]:
@@ -78,6 +82,12 @@ def save(repository, alias, body, actor):
     payload = {"sport": body.sport, "activity_ref": body.activity_ref, "source_run_key": body.expected_source_run_key,
                "start_s": body.start_s, "end_s": body.end_s, "duration_s": body.duration_s,
                "measured_speed_kmh": point["speed_kmh"], "reserve_s": body.reserve_s}
+    confirmed = body.regression_confirmed
+    if confirmed is None and point.get("regression_confirmed") is True:
+        # Older clients editing reserve do not silently clear a confirmation.
+        confirmed = True
+    if not body.skip_activity and confirmed is not None:
+        payload["regression_confirmed"] = confirmed
     entry_key = key(body.activity_ref, point)
     if body.skip_activity:
         payload["skip_activity"] = True
@@ -100,6 +110,11 @@ def skip_key(ref):
     return sha256(f"{ref}:reserve-prompt-skip".encode()).hexdigest()[:32]
 
 
+def is_answered(payload, source):
+    return payload.get("source_run_key") == source and (
+        type(payload.get("reserve_s")) is int or payload.get("regression_confirmed") is True)
+
+
 def unresolved(cards, entries):
     """Filter a prepared projection using the latest answers; do not refit."""
     pending = []
@@ -111,8 +126,7 @@ def unresolved(cards, entries):
         for point in card["points"]:
             entry = entries.get(key(ref, point), {})
             payload = entry.get("payload") or {}
-            if (payload.get("source_run_key") == card["source_run_key"]
-                    and type(payload.get("reserve_s")) is int):
+            if is_answered(payload, card["source_run_key"]):
                 continue
             points.append({**point, "reserve_revision": entry.get("revision", 0)})
         if points:

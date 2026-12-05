@@ -10,7 +10,7 @@ import math
 from . import hr_speed, preliminary_capacity, speed_duration, speed_zones, training_curve
 
 VERSION = "dosing-index-test-30-70-v4-normative-cs"
-SELECTION_VERSION = "working-speed-curve-v2-bounded-tail"
+SELECTION_VERSION = "working-speed-curve-v3-confirmed-weight"
 INDEX_WEIGHT, TEST_WEIGHT = .3, .7
 
 

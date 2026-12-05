@@ -7,9 +7,10 @@ import numpy as np
 from . import speed_duration
 from .sport_heart_rate import sport_key
 
-VERSION = "global-training-log-trend-reserve-cap3-v5"
+VERSION = "global-training-confirmed-day-weight-v6"
 DAYS = 60
 BASE_WEIGHT = 10.
+CONFIRMED_DAY_WEIGHT = 3.
 TAIL_RATIO = 1.7
 SCAN_DURATIONS = (15, 20, 30, 60, 90, 120, 180, 360, 720, 1200, 1800, 2700, 3600, 5400, 7200)
 
@@ -74,6 +75,7 @@ class Evidence:
         self.durations = set()
         self.point_count = sum(map(len, sessions.values()))
         self.samples = []
+        self.confirmed = []
         anchors = np.log(SCAN_DURATIONS)
         boundaries = (anchors[:-1]+anchors[1:])/2.
         for (day, _), windows in sorted(sessions.items()):
@@ -101,16 +103,29 @@ class Evidence:
                 speed = p.get("estimated_speed_kmh", p["speed_kmh"])
                 reference = p.get("estimated_reference_kmh", p["reference_kmh"])
                 self.samples.append((day_index[day], math.log(t), speed/reference-1))
+                self.confirmed.append(p.get("regression_confirmed") is True)
 
     def weighted_representatives(self):
         days, x, y = np.asarray(self.samples).T
         days = days.astype(int)
         w = 1./np.bincount(days)[days]
+        confirmed = np.asarray(self.confirmed, dtype=bool)
+        if confirmed.any():
+            # Keep the ordinary day's one vote. Share only the two extra
+            # votes between confirmed representatives, never the whole day.
+            confirmed_days = days[confirmed]
+            count = np.bincount(confirmed_days, minlength=len(self.days))
+            w[confirmed] += (CONFIRMED_DAY_WEIGHT-1.)/count[confirmed_days]
         return x, y, w
+
+    @property
+    def confirmed_day_count(self):
+        return len({sample[0] for sample, confirmed in zip(self.samples, self.confirmed) if confirmed})
 
     def global_line(self):
         x, y, w = self.weighted_representatives()
-        total = len(self.days)
+        # Identical arithmetic for unconfirmed-only histories.
+        total = len(self.days) + (CONFIRMED_DAY_WEIGHT-1.) * self.confirmed_day_count
         center = (w*x).sum()/total
         mean = (w*y).sum()/total
         variance = (w*(x-center)**2).sum()
@@ -175,6 +190,8 @@ def _result(base, times, change, evidence, d, D, left_cut, right_cut):
         limit(list(range(left,right+1)))
     return {"version": VERSION, "window_days": DAYS, "base_weight": BASE_WEIGHT,
             "tail_ratio": TAIL_RATIO,
+            "confirmed_points": sum(evidence.confirmed), "confirmed_days": evidence.confirmed_day_count,
+            "effective_training_weight": len(evidence.days) + (CONFIRMED_DAY_WEIGHT-1.) * evidence.confirmed_day_count,
             "observed_duration_s": [d, D], "days": len(evidence.days), "point_count": evidence.point_count, "fit_point_count": len(evidence.samples),
             "knots": [[float(t), c] for t, c in zip(times, change)] if max(change) > 1e-10 else []}
 

@@ -53,3 +53,43 @@ def test_speed_snapshot_keeps_real_preparation_timestamp_when_updating(monkeypat
     with pytest.raises(HTTPException) as exc:
         prepared_views.read(repo, "runner", "speed")
     assert exc.value.status_code == 503
+
+
+def test_confirmation_is_explicit_revisioned_and_separate_from_reserve():
+    ref, source = "act_" + "ab" * 16, "bc" * 32
+    point = dict(start_s=0, end_s=60, duration_s=60, speed_kmh=22.7, training_representative=True)
+    row = dict(activity_ref=ref, source_run_key=source, points=[point])
+    args = dict(sport="Run", activity_ref=ref, expected_source_run_key=source, start_s=0,
+                end_s=60, duration_s=60, expected_revision=2)
+    writes = []
+    def rpc(method, path, *, json):
+        writes.append(json)
+        return {"saved": True, "revision": 3}
+    repo = SimpleNamespace(_json=lambda x:x, _request=rpc)
+    with patch.object(model_service, "speed_view", return_value={"candidate_activities":[row]}):
+        body = segment_reserve.SegmentReserveInput(**args, reserve_s=None, regression_confirmed=True)
+        assert segment_reserve.save(repo, "alias", body, "owner")["saved"]
+        assert writes[-1]["p_expected_revision"] == 2
+        assert writes[-1]["p_payload"]["regression_confirmed"] is True and writes[-1]["p_payload"]["reserve_s"] is None
+        base = SimpleNamespace(times=[10,1000], speed=lambda t:6)
+        key = segment_reserve.key(ref, point)
+        response = {"revision":3, "payload":writes[-1]["p_payload"]}
+        segment_reserve.attach([row], {key:response}, base, sport="Run")
+        assert point.get("regression_confirmed") is True and "estimated_speed_kmh" not in point
+        assert segment_reserve.is_answered(response["payload"], source)
+        assert not segment_reserve.is_answered(response["payload"], "stale")
+        old_client = segment_reserve.SegmentReserveInput(**args, reserve_s=2)
+        segment_reserve.save(repo, "alias", old_client, "owner")
+        assert writes[-1]["p_payload"]["regression_confirmed"] is True
+        clear = segment_reserve.SegmentReserveInput(**args, reserve_s=2, regression_confirmed=False)
+        segment_reserve.save(repo, "alias", clear, "owner")
+        assert writes[-1]["p_payload"]["regression_confirmed"] is False
+        for saved in [writes[-1]["p_payload"],
+                      {"source_run_key":source, "sport":"Run", "reserve_s":0},
+                      {**response["payload"], "source_run_key":"stale"},
+                      {**response["payload"], "sport":"NordicSki"}]:
+            fresh = {k:v for k,v in point.items() if k != "regression_confirmed"}
+            segment_reserve.attach([{**row, "points":[fresh]}], {key:{"revision":3,"payload":saved}}, base, sport="Run")
+            assert "regression_confirmed" not in fresh
+    with pytest.raises(ValueError):
+        segment_reserve.SegmentReserveInput(**args,reserve_s=None,skip_activity=True,regression_confirmed=True)

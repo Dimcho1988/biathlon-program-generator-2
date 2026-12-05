@@ -193,3 +193,47 @@ def test_cap_selects_log_midpoint_by_recorded_duration():
     ("RollerSkiing", True), ("Run", True), ("TrailRun", True), ("Ride", False), ("Swim", False)])
 def test_training_adjustment_sport_scope(sport, enabled):
     assert training_curve.supports_training_adjustment(sport) is enabled
+
+
+def test_confirmed_sole_point_has_three_votes_and_shrink_uses_effective_total():
+    base = model()
+    a, b = group(base, 1, .01, 360), group(base, 2, .05, 360)
+    b["points"][0]["regression_confirmed"] = True
+    evidence = training_curve.Evidence([a, b], [])
+    x, y, w = evidence.weighted_representatives()
+    assert w.tolist() == [1., 3.]
+    assert evidence.global_line() == pytest.approx((math.log(360), (.01+3*.05)/14, 0))
+    result = training_curve.fit(base, [a, b], [])
+    assert result["days"] == 2 and result["effective_training_weight"] == 4
+    assert result["confirmed_points"] == 1
+    assert training_curve.apply(base, result).speed(360)/base.speed(360) == pytest.approx(1+.16/14)
+
+
+def test_day_bonus_only_goes_to_confirmed_representatives_and_does_not_stack():
+    base = model()
+    groups = [group(base, 1, .05, t) for t in (60, 360, 720)]
+    for i, g in enumerate(groups):
+        g["activity_ref"] = "session-" + str(i)
+        g["points"][0]["regression_confirmed"] = i != 1
+    e = training_curve.Evidence(groups, [])
+    assert e.weighted_representatives()[2] == pytest.approx([4/3, 1/3, 4/3])
+    groups[1]["points"][0]["regression_confirmed"] = True
+    e = training_curve.Evidence(groups, [])
+    assert e.weighted_representatives()[2] == pytest.approx([1, 1, 1])
+    held_out = training_curve.Evidence(groups, [{"activity_ref": "session-0"}])
+    assert held_out.point_count == 2 and all(held_out.confirmed)
+    assert held_out.weighted_representatives()[2] == pytest.approx([1.5, 1.5])
+
+
+def test_weighted_slope_and_intercept_use_the_same_day_weights():
+    base = model()
+    a, b, c = [group(base, d, y, t) for d, y, t in [(1,.01,60),(2,.07,360),(3,.02,1200)]]
+    b["points"][0]["regression_confirmed"] = True
+    e = training_curve.Evidence([a, b, c], [])
+    x, y, w = e.weighted_representatives()
+    assert w.tolist() == [1, 3, 1]
+    slope, intercept = np.polyfit(x, y, 1, w=np.sqrt(w))
+    center, offset, fitted_slope = e.global_line()
+    shrink = 5/15
+    assert fitted_slope == pytest.approx(slope*shrink)
+    assert offset == pytest.approx((intercept+slope*center)*shrink)
