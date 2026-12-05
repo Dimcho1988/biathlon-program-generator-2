@@ -37,10 +37,13 @@ def training():
 
 def test_projection_retains_all_targets_preferences_provenance_and_training_durations():
     source, day = energy(), training()
+    source["data"]["days"][0]["accounted"] = {"kcal": 558}
     originals = deepcopy((source, day))
     result, summary = nutrition.compact_context(source), nutrition.compact_context(day)
     assert result["data"]["days"][0]["targets"] == source["data"]["days"][0]["targets"]
     assert result["data"]["days"][0]["nutrition_basis"] == source["data"]["days"][0]["nutrition_basis"]
+    assert "accounted" not in result["data"]["days"][0]
+    assert result["data"]["intake_record_status"] == "NO_FOOD_LOG_IN_THIS_REPORT"
     assert result["data"]["race_preparation"] == source["data"]["race_preparation"]
     assert result["revision"] == 7 and summary["plan_revision"] == 4
     assert len(summary["sessions"]) == 2 and summary["prescription_active"] is True
