@@ -37,6 +37,29 @@ begin
  state:=public.onflows_prepared_view('STORE',a,'energy','{}',token,(claim->>'revision')::bigint,
    (claim->>'day')::date,key1,payload);
  assert state->>'stored'='true';
+ -- A request can span separately prepared reports without starting another job.
+ d:=(claim->>'day')::date;
+ update onflows_private.prepared_views set payload=jsonb_build_object(
+  'generation_id','99006000-0000-0000-0000-000000000003','period_start',d,'period_end',d,
+  'days',jsonb_build_array(jsonb_build_object('day',d,'kcal',2300)),
+  '_period_profiles',jsonb_build_object(d::text,jsonb_build_object('profile_revision',4)),'race_preparation','[]'::jsonb)
+  where athlete_alias=a and kind='energy' and is_default;
+ insert into onflows_private.prepared_views(athlete_alias,kind,parameter_key,parameters,model_key,evaluated_on,prepared_revision,prepared_at,payload)
+ select a,'energy',md5(params::text),params,key1,d,v.prepared_revision,v.prepared_at,
+  jsonb_build_object('generation_id','99006000-0000-0000-0000-000000000003','period_start',d-1,'period_end',d-1,
+   'days',jsonb_build_array(jsonb_build_object('day',d-1,'kcal',2100)))
+ from onflows_private.prepared_views v cross join lateral
+  (select jsonb_build_object('period_start',d-1,'period_end',d-1) params) dates
+ where v.athlete_alias=a and kind='energy' and is_default;
+ state:=public.onflows_prepared_view('READ',a,'energy',jsonb_build_object('period_start',d-1,'period_end',d),p_model_key=>key1);
+ assert (state->>'ready')::boolean and state#>>'{payload,days,0,kcal}'='2100' and state#>>'{payload,days,1,kcal}'='2300'
+  and state#>>'{payload,profile_revision}'='4' and not(state->'payload'?'_period_profiles'), 'Adjacent energy days were not projected';
+ assert (select count(*) from onflows_private.prepared_views where athlete_alias=a and kind='energy')=2,'Covered range was queued';
+ update onflows_private.prepared_views set prepared_revision=prepared_revision-1 where athlete_alias=a and kind='energy' and not is_default;
+ state:=public.onflows_prepared_view('READ',a,'energy',jsonb_build_object('period_start',d-1,'period_end',d),p_model_key=>key1);
+ assert state->>'ready'='false', 'Stale daily data was merged into a current report';
+ delete from onflows_private.prepared_views where athlete_alias=a and kind='energy' and not is_default;
+ update onflows_private.prepared_views set payload='{"value":12.345,"unchanged":true}' where athlete_alias=a and kind='energy' and is_default;
  state:=public.onflows_prepared_view('READ',a,'energy',p_model_key=>key2);
  assert state->>'saved'='true' and state->>'ready'='false' and state->'payload'=payload
    and state#>>'{preparation,status}'='UPDATING' and state#>>'{preparation,reason}'='MODEL_CHANGED',
