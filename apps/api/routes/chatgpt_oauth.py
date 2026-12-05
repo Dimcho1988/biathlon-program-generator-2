@@ -23,6 +23,7 @@ METADATA = ISSUER + "/.well-known/oauth-protected-resource/mcp"
 CLIENT = "https://chatgpt.com/oauth/client.json"
 CALLBACK = "https://chatgpt.com/connector_platform_oauth_redirect"
 READ, WRITE = "plan.read", "calendar.write"
+NUTRITION = "nutrition.read"
 NO_STORE = {"Cache-Control": "no-store", "Pragma": "no-cache"}
 CHALLENGE = re.compile(r"[A-Za-z0-9_-]{43}")
 VERIFIER = re.compile(r"[A-Za-z0-9._~-]{43,128}")
@@ -63,7 +64,7 @@ def read_grant(repo, token):
 def protected_metadata():
     require_enabled()
     return {"resource": RESOURCE, "authorization_servers": [ISSUER],
-            "scopes_supported": [READ, WRITE], "bearer_methods_supported": ["header"]}
+            "scopes_supported": [READ, WRITE, NUTRITION], "bearer_methods_supported": ["header"]}
 
 
 @router.get("/.well-known/oauth-authorization-server")
@@ -74,7 +75,7 @@ def authorization_metadata():
             "response_types_supported": ["code"], "grant_types_supported": ["authorization_code", "refresh_token"],
             "authorization_response_iss_parameter_supported": True, "client_id_metadata_document_supported": True,
             "token_endpoint_auth_methods_supported": ["none"], "code_challenge_methods_supported": ["S256"],
-            "scopes_supported": [READ, WRITE]}
+            "scopes_supported": [READ, WRITE, NUTRITION]}
 
 
 class Consent(BaseModel):
@@ -82,6 +83,7 @@ class Consent(BaseModel):
     athlete_alias: str = Field(default="", max_length=64)
     athlete_aliases: list[str] | None = None
     params: dict[str, str]
+    allow_nutrition: bool = False
     allow_write: bool = False
     approve: bool
 
@@ -94,7 +96,7 @@ def validate_authorization(params):
             or len(params.get("state", "")) > 2048):
         raise HTTPException(400, "Невалидна заявка за свързване с ChatGPT.")
     scopes = set(params.get("scope", READ).split())
-    if READ not in scopes or scopes - {READ, WRITE}:
+    if READ not in scopes or scopes - {READ, WRITE, NUTRITION}:
         raise HTTPException(400, "Неподдържани права.")
     return scopes
 
@@ -114,8 +116,10 @@ def consent(body: Consent, authorization: str | None = Header(default=None)):
             raise HTTPException(400, "Избери поне един спортист.")
         repo = dependencies.repository()
         code = secrets.token_urlsafe(32)
+        nutrition = NUTRITION in scopes and body.allow_nutrition
         if len(aliases) > 1:
-            accepted = repo._json(repo._request("POST", "/rpc/create_onflows_chatgpt_roster", json={
+            rpc = "create_onflows_chatgpt_nutrition_roster" if nutrition else "create_onflows_chatgpt_roster"
+            accepted = repo._json(repo._request("POST", "/rpc/" + rpc, json={
                 "p_actor": str(body.actor), "p_aliases": aliases, "p_write": WRITE in scopes and body.allow_write,
                 "p_code_hash": digest(code), "p_challenge": body.params["code_challenge"]}))
             if accepted is not True:
@@ -126,6 +130,8 @@ def consent(body: Consent, authorization: str | None = Header(default=None)):
             if not rights["can_view_plan"]:
                 raise HTTPException(403, "Нямате право за преглед на плана.")
             granted = [READ]
+            if nutrition and rights.get("can_view_recovery"):
+                granted.append(NUTRITION)
             if WRITE in scopes and body.allow_write and rights["can_edit_plan"]:
                 granted.append(WRITE)
             repo._request("POST", "/onflows_chatgpt_grants", json={"actor": str(body.actor),

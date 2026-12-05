@@ -796,6 +796,22 @@ class OpenAIAssistantProvider:
                     query_schema["input_kind"] = {"type": "null"}
                 else:
                     reply_tool["parameters"]["properties"]["query"] = {"type": "null"}
+        user_text = str(messages[-1].get("content", "")).lower() if messages else ""
+        wants_menu = re.search(r"меню|\bям\b|хранителен режим", user_text)
+        ready_targets = nutrition_turn and any(isinstance((row.get("targets") or {}).get("kcal"), (int, float))
+                            for item in results if item.get("query_kind") == "energy" and isinstance(item.get("data"), dict)
+                            for row in (item.get("data") or {}).get("days", []))
+        menu_answer = bool(wants_menu and ready_targets
+                           and not re.search(r"без меню|не (?:искам|включвай) меню", user_text))
+        if menu_answer:
+            fields = reply_tool["parameters"]["properties"]
+            fields["message"] = {"type": "object", "additionalProperties": False,
+                "properties": {
+                    "meals": {"type": "array", "minItems": 1, "items": {"type": "string"},
+                              "description": "Конкретни хранения с храни и порции. При няколко дни посочи датите."},
+                    "summary": {"type": "string", "description": "Дневни сборове спрямо целите и кратки уточнения."}},
+                "required": ["meals", "summary"]}
+            fields["query"] = {"type": "null"}
         developer = {"role": "developer", "content": "Разрешени capabilities от сървъра: " + _json(capabilities)}
         if events:
             developer["content"] += (
@@ -950,7 +966,8 @@ class OpenAIAssistantProvider:
             except Exception:
                 raise AssistantProviderError("budget_unavailable") from None
             with timed_stage("assistant_parse"):
-                reply = self._parse(result)
+                message_schema = payload["tools"][0]["parameters"]["properties"]["message"]
+                reply = self._parse(result, menu_answer=message_schema.get("type") == "object")
             if context.get("final_answer_only") is True and (reply["query"] is not None or reply["command"] is not None):
                 raise AssistantProviderError("invalid_response")
             if context.get("read_only_turn") is True and reply["command"] is not None:
@@ -1023,7 +1040,7 @@ class OpenAIAssistantProvider:
         return amount
 
     @staticmethod
-    def _parse(result: Any) -> dict:
+    def _parse(result: Any, *, menu_answer: bool = False) -> dict:
         if not isinstance(result, dict) or result.get("status") != "completed" or result.get("error"):
             raise AssistantProviderError("invalid_response")
         output = result.get("output")
@@ -1036,6 +1053,14 @@ class OpenAIAssistantProvider:
             arguments = json.loads(calls[0].get("arguments", ""))
         except (ValueError, TypeError, RecursionError):
             raise AssistantProviderError("invalid_response") from None
+        if menu_answer:
+            menu = arguments.get("message") if isinstance(arguments, dict) else None
+            meals = menu.get("meals") if isinstance(menu, dict) else None
+            if (not isinstance(meals, list) or not meals
+                    or not all(isinstance(meal, str) and meal.strip() for meal in meals)
+                    or not isinstance(menu.get("summary"), str)):
+                raise AssistantProviderError("invalid_response")
+            arguments["message"] = "\n\n".join([*meals, menu["summary"]]).strip()
         return _validate_reply(arguments)
 
     def _usage(self, value: Any, duration_ms: int) -> dict:

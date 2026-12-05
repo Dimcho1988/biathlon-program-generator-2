@@ -32,6 +32,9 @@ export default async function ConsentPage({ searchParams }: { searchParams: Prom
           {a.displayName} · {a.athleteAlias}
         </label>)}
       </fieldset>
+      {fields.get("scope")?.split(" ").includes("nutrition.read") && <label className={styles.choice}>
+        <input type="checkbox" name="allowNutrition" /> Разрешавам преглед на дневните хранителни цели за избраните спортисти, за които имам достъп до данните за възстановяване.
+      </label>}
       {write && <label className={styles.choice}><input type="checkbox" name="allowWrite" /> Разрешавам промяна на датите на стартовете за избраните спортисти, чиито планове мога да редактирам.</label>}
       <button type="submit" name="decision" value="approve" className="action-button">Свържи избраните профили</button>
       <button type="submit" formNoValidate name="decision" value="deny">Откажи</button>
