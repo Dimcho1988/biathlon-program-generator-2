@@ -1,8 +1,8 @@
 """Profile-bound MCP tools for the saved daily plan and race calendar."""
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 import json
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import uuid5, NAMESPACE_URL
 
 from fastapi import HTTPException
@@ -86,6 +86,49 @@ def move_race(repo, alias, actor, rights, expected_athlete, event_id, revision, 
         raise HTTPException(409, "Промяната не е записана. Проверете актуалния календар.")
     return {"status": "SAVED", "event_id": event_id, **patch, "revision": receipt.get("revision")}
 
+
+def _speed_access(rights):
+    if not rights.get("can_view_recovery"):
+        raise HTTPException(403, "Нямате достъп до скоростните тестове на този спортист.")
+
+
+def speed_activities(repo, alias, actor, rights, day):
+    _speed_access(rights)
+    settings = repo.athlete_settings(alias)
+    if not settings:
+        raise HTTPException(409, "Липсват настройки на спортиста.")
+    today = datetime.now(ZoneInfo(settings.timezone)).date()
+    if not today - timedelta(days=89) <= day <= today:
+        raise HTTPException(422, "Избери ден от последните 90 дни.")
+    calendar = repo._rpc_row("active_onflows_activity_calendar?select=activities", {
+        "p_athlete_alias": alias, "p_period_start": day.isoformat(), "p_period_end": day.isoformat()}) or {}
+    rows = [row for row in calendar.get("activities", []) if row.get("local_date") == day.isoformat()]
+    return {"day": day.isoformat(), "activities": [
+        _pick(row, ("activity_ref", "name", "sport", "local_date", "start_time", "elapsed_time_s"))
+        for row in rows[:40]], "truncated": len(rows) > 40}
+
+
+def speed_preview(repo, alias, actor, rights, activity_ref, start_s, duration_s):
+    from .speed_segments import preview
+    _speed_access(rights)
+    result = preview(repo, alias, activity_ref, start_s, duration_s)
+    return _pick(result, ("activity_ref", "name", "sport", "day", "elapsed_s", "status", "selection", "source_run_key"))
+
+
+def speed_save(repo, alias, actor, rights, kind, patch):
+    _speed_access(rights)
+    operation = uuid5(NAMESPACE_URL, json.dumps([oauth.RESOURCE, alias, str(actor), kind, patch], sort_keys=True))
+    receipt = assistant_commands.execute(repo, alias, actor, operation,
+        {"kind": kind, "entry_key": "", "expected_revision": 0, "patch": patch})
+    if receipt.get("status") != "SAVED":
+        raise HTTPException(409, "Тестът не е записан. Провери текущите данни в onFlows.")
+    return {"status": "SAVED", **_pick(receipt, ("entry_key", "revision"))}
+
+
+ActivityRef = Annotated[str, Field(pattern=r"^act_[a-f0-9]{32}$")]
+StartSeconds = Annotated[int, Field(ge=0, le=172800, strict=True)]
+DurationSeconds = Annotated[int, Field(ge=11, le=43516, strict=True)]
+Conditions = Annotated[str, Field(min_length=3, max_length=400)]
 
 def error(message, challenge=None):
     return types.CallToolResult(isError=True, content=[types.TextContent(type="text", text=message)],
@@ -188,3 +231,51 @@ def register(server):
                              ctx: Context) -> types.CallToolResult:
         """Премества един съществуващ старт при изрична заявка. Вземи event_id и версията от list_races."""
         return await call(ctx, oauth.WRITE, move_race, athlete_alias, event_id, calendar_revision, new_start_date, athlete_alias=athlete_alias)
+
+
+    @server.tool(**read)
+    async def list_speed_test_activities(athlete_alias: str, day: date, ctx: Context) -> types.CallToolResult:
+        """Намира записаните активности за избрания местен ден. Ако има няколко, уточни коя е тестът."""
+        return await call(ctx, oauth.READ, speed_activities, day, athlete_alias=athlete_alias)
+
+    @server.tool(**read)
+    async def preview_speed_test(athlete_alias: str, activity_ref: ActivityRef, start_s: StartSeconds,
+                                 duration_s: DurationSeconds, ctx: Context) -> types.CallToolResult:
+        """Проверява точната непрекъсната отсечка в записа. Не записва тест. Покажи резултата преди потвърждение."""
+        return await call(ctx, oauth.READ, speed_preview, activity_ref, start_s, duration_s, athlete_alias=athlete_alias)
+
+    @server.tool(**write)
+    async def save_speed_test(athlete_alias: str, activity_ref: ActivityRef, start_s: StartSeconds,
+                              duration_s: DurationSeconds, source_run_key: Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")],
+                              conditions: Conditions, maximal: Literal[True], comparable: Literal[True],
+                              confirmed: Literal[True], ctx: Context) -> types.CallToolResult:
+        """Създава нов максимален тест. След preview_speed_test покажи профил, спорт, дата, отсечка и Vflat.
+        Извикай само след изрично потвърждение на показания тест като непрекъснат, максимален и проведен при сравними условия.
+        Използвай точните параметри и source_run_key от предварителния преглед. Не извиквай за RPE или оценка на резерв."""
+        patch = {"activity_ref": activity_ref, "start_s": start_s, "duration_s": duration_s,
+                 "expected_source_run_key": source_run_key, "conditions": conditions.strip(),
+                 "maximal": maximal, "comparable": comparable}
+        return await call(ctx, oauth.WRITE, speed_save, "SPEED_TEST", patch, athlete_alias=athlete_alias)
+
+    @server.tool(**write)
+    async def save_manual_speed_test(athlete_alias: str, name: Annotated[str, Field(min_length=1, max_length=120)],
+                                     day: date, sport: Annotated[str, Field(pattern=r"^[A-Za-z][A-Za-z0-9_]{0,39}$")],
+                                     duration_s: Annotated[float, Field(ge=10, le=43516, allow_inf_nan=False)],
+                                     conditions: Conditions, maximal: Literal[True], comparable: Literal[True],
+                                     flat_terrain: Literal[True], confirmed: Literal[True], ctx: Context,
+                                     distance_m: Annotated[float, Field(gt=0, le=1000000, allow_inf_nan=False)] | None = None,
+                                     speed_kmh: Annotated[float, Field(gt=0, le=150, allow_inf_nan=False)] | None = None
+                                     ) -> types.CallToolResult:
+        """Създава ръчен тест само без подходящ запис и само след изрично потвърждение на профил, дата, спорт,
+        продължителност, измерена дистанция ИЛИ средна скорост и сравними равнинни условия.
+        Не отгатвай стойности и не записвай прогнозна скорост като измерена."""
+        patch = {"name": name.strip(), "day": day.isoformat(), "sport": sport, "duration_s": duration_s,
+                 "conditions": conditions.strip(), "maximal": maximal, "comparable": comparable,
+                 "flat_terrain": flat_terrain}
+        if (distance_m is None) == (speed_kmh is None):
+            return error("Дай само една измерена стойност: дистанция или средна скорост.")
+        if distance_m is not None:
+            patch["distance_m"] = distance_m
+        else:
+            patch["speed_kmh"] = speed_kmh
+        return await call(ctx, oauth.WRITE, speed_save, "MANUAL_SPEED_TEST", patch, athlete_alias=athlete_alias)

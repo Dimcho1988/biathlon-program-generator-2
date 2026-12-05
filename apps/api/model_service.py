@@ -211,24 +211,28 @@ def save_test(repository,alias,body,actor):
     if body.candidate_end_s is None:
         measured=segment_measurement(shadow,body.start_s,body.duration_s,body.test_mode)
     else:
+        # A training candidate may compress pauses/excluded samples. It can
+        # only become a hard test when its clock is the actual elapsed window
+        # and it passes the same full-resolution checks as a direct test.
+        if body.candidate_end_s - body.start_s != body.duration_s:
+            raise HTTPException(422, "Избери точна непрекъсната отсечка от записа. Предложението използва различно тренировъчно и реално време.")
+        strict = segment_measurement(shadow,body.start_s,body.duration_s,"STRICT")
         saved = next((e["payload"] for e in entries if e["kind"] == "SPEED_TEST" and e["entry_key"] == key), {})
         if (body.expected_revision and saved.get("source") == "CANDIDATE"
                 and saved.get("candidate_end_s") == body.candidate_end_s and saved.get("source_run_key") == row.get("shadow_run_key")):
-            measured = {k: saved[k] for k in ("source", "speed_kmh", "coverage_percent", "measured_duration_s",
-                                              "distance_m", "distance_basis", "reference_kmh", "difference_percent")}
+            reference = saved
         else:
             view = speed_view(repository, alias, activity["sport"], include_candidates=True)
-            point = next((p for group in view["candidate_activities"]
-                          if group["activity_ref"] == body.activity_ref and group["source_run_key"] == body.expected_source_run_key
-                          for p in group["points"] if p["status"] == "CANDIDATE"
-                          and (p["start_s"], p["end_s"], p["duration_s"]) ==
-                              (body.start_s, body.candidate_end_s, body.duration_s)), None)
-            if point is None:
+            reference = next((p for group in view["candidate_activities"]
+                              if group["activity_ref"] == body.activity_ref and group["source_run_key"] == body.expected_source_run_key
+                              for p in group["points"] if p["status"] == "CANDIDATE"
+                              and (p["start_s"], p["end_s"], p["duration_s"]) ==
+                                  (body.start_s, body.candidate_end_s, body.duration_s)), None)
+            if reference is None:
                 raise HTTPException(409, "Speed candidate changed; reload before confirming")
-            measured = {k: point[k] for k in ("speed_kmh", "coverage_percent", "measured_duration_s",
-                                              "reference_kmh", "difference_percent")}
-            measured.update(source="CANDIDATE", distance_basis="VFLAT_EQUIVALENT",
-                            distance_m=point["speed_kmh"]*body.duration_s/3.6)
+        reference_kmh = reference["reference_kmh"]
+        measured = {**strict, "source": "CANDIDATE", "reference_kmh": reference_kmh,
+                    "difference_percent": 100 * (strict["speed_kmh"] / reference_kmh - 1)}
     payload=body.model_dump(mode="json",exclude={"expected_revision","expected_source_run_key"})
     if body.candidate_end_s is None:
         payload.pop("candidate_end_s", None)

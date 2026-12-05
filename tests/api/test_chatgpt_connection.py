@@ -136,3 +136,79 @@ def test_oauth_browser_to_pkce_exchange(monkeypatch):
         assert token["scope"]=="plan.read" and protected.headers["Cache-Control"]=="no-store"
         exchange=repo._request.call_args.kwargs["json"]
         assert exchange["p_challenge"]==saved["challenge"] and exchange["p_access"]==oauth.digest(token["access_token"])
+
+
+def test_speed_test_connector_auth_preview_and_canonical_write(monkeypatch):
+    from datetime import datetime, timezone
+    from uuid import UUID
+    from apps.api import assistant_app_actions
+    from tests.api.test_model_service import Store, REF
+
+    monkeypatch.setenv("ONFLOWS_WEB_BASE_URL", oauth.WEB)
+    repo = Store()
+    day = datetime.now(timezone.utc).date().isoformat()
+    roi = {"activity_ref": REF, "local_date": day, "sport": "Run", "name": "Test run",
+           "elapsed_time_s": 1000, "private_unrelated_field": "not exported"}
+    repo._rpc_row = lambda *_: {"activities":[roi]}
+    alias, actor = "ath-test", UUID(int=1)
+    rights = {"can_view_plan": True, "can_edit_plan": True, "can_view_recovery": True, "is_owner": False}
+    grant = {"actor": actor, "athlete_alias": alias, "scopes": [oauth.READ]}
+    monkeypatch.setattr(dependencies, "repository", lambda: repo)
+    monkeypatch.setattr(oauth, "read_grant", lambda _, token: grant)
+    monkeypatch.setattr(assistant_commands, "access", lambda *args: rights.copy())
+    records = {}
+    monkeypatch.setattr(assistant_commands, "operation_status", lambda *args:
+        records.get(args[-1], ({}, {"status": "NOT_FOUND"}))[1])
+    def commit(database, who, user, operation, digest, kind, key, revision, payload):
+        assert (database, who, user, revision) == (repo, alias, actor, 0)
+        rec = {"status":"SAVED", "revision":1, "entry_key":key, "request_hash":digest}
+        records[operation] = (payload, rec)
+        return rec
+    monkeypatch.setattr(assistant_app_actions, "_commit", commit)
+    with TestClient(app, base_url=oauth.ISSUER) as client:
+        def call(name, args):
+            return client.post("/mcp", headers={"Accept":"application/json, text/event-stream",
+                "Authorization":"Bearer " + "a"*43}, json={"jsonrpc":"2.0", "id":9,
+                "method":"tools/call", "params":{"name":name,"arguments":args}}).json()["result"]
+        lookup = call("list_speed_test_activities", {"athlete_alias":alias,"day":day})
+        assert lookup["structuredContent"]["activities"][0]["activity_ref"] == REF
+        assert "private_unrelated_field" not in lookup["structuredContent"]["activities"][0]
+        segment = {"athlete_alias":alias, "activity_ref":REF, "start_s":20, "duration_s":360}
+        preview = call("preview_speed_test", segment)["structuredContent"]
+        assert preview["selection"]["eligible"] and preview["selection"]["speed_kmh"] == 20.0
+        assert not records and "series" not in preview
+        args = {**segment, "source_run_key":preview["source_run_key"], "conditions":"Recorded flat course",
+                "maximal":True, "comparable":True, "confirmed":True}
+        assert call("save_speed_test", args)["isError"] and not records
+        grant["scopes"].append(oauth.WRITE)
+        assert call("save_speed_test", {**args,"confirmed":False})["isError"] and not records
+        assert call("save_speed_test", {**args,"athlete_alias":"different"})["isError"] and not records
+        assert call("save_speed_test", {**args,"source_run_key":"f"*64})["isError"] and not records
+        rights["can_view_recovery"] = False
+        assert call("preview_speed_test", segment)["isError"]
+        assert call("save_speed_test", args)["isError"] and not records
+        rights["can_view_recovery"] = True
+        assert call("save_speed_test", args)["structuredContent"]["status"] == "SAVED"
+        assert call("save_speed_test", args)["structuredContent"]["status"] == "SAVED"
+        assert len(records) == 1
+        payload = next(iter(records.values()))[0]
+        assert payload["speed_kmh"] == 20 and payload["duration_s"] == 360 and payload["test_mode"] == "STRICT"
+        assert payload["source_run_key"] == preview["source_run_key"]
+
+        def prepared(database, who, user, operation, command, digest, **kwargs):
+            assert command["kind"] == "MANUAL_SPEED_TEST"
+            return commit(database, who, user, operation, digest, command["kind"],
+                          command["key"], command["expected_revision"], command["payload"])
+        monkeypatch.setattr(assistant_commands, "apply_prepared", prepared)
+        manual = {"athlete_alias":alias, "day":day, "sport":"Run", "name":"Track test",
+                  "duration_s":360, "distance_m":1800, "conditions":"Flat track",
+                  "maximal":True, "comparable":True, "flat_terrain":True, "confirmed":True}
+        assert call("save_manual_speed_test", {**manual, "flat_terrain":False})["isError"]
+        assert call("save_manual_speed_test", {**manual, "speed_kmh":18})["isError"]
+        assert len(records) == 1
+        new = call("save_manual_speed_test", manual)
+        assert new["structuredContent"]["entry_key"].startswith("manual_")
+        assert call("save_manual_speed_test", manual)["structuredContent"] == new["structuredContent"]
+        assert len(records) == 2
+        manual_payload = list(records.values())[-1][0]
+        assert manual_payload["speed_kmh"] == 18 and manual_payload["source"] == "MANUAL"

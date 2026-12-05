@@ -388,17 +388,32 @@ def test_preview_api_respects_explicit_mode_and_existing_auth(monkeypatch):
     assert repo.saved==[]
 
 
-def test_candidate_confirmation_preserves_effective_duration_and_rejects_stale_or_unconfirmed(monkeypatch):
+def test_candidate_confirmation_measures_elapsed_duration_and_rejects_stale_or_unconfirmed(monkeypatch):
     repo = Store()
-    body = SpeedTestInput(activity_ref=REF, start_s=2, duration_s=60, candidate_end_s=90,
+    body = SpeedTestInput(activity_ref=REF, start_s=2, duration_s=60, candidate_end_s=62,
         maximal=True, comparable=True, conditions="same course", expected_source_run_key="a"*64)
-    point = dict(start_s=2, end_s=90, duration_s=60, measured_duration_s=57, speed_kmh=24.,
+    point = dict(start_s=2, end_s=62, duration_s=60, measured_duration_s=57, speed_kmh=24.,
                  coverage_percent=95., reference_kmh=23., difference_percent=100/23, status="CANDIDATE")
     group = {"activity_ref": REF, "source_run_key": "a"*64, "points": [point]}
     monkeypatch.setattr(m, "speed_view", lambda *_, **kwargs: {"candidate_activities": [group]})
     m.save_test(repo, "ath-test", body, UUID(int=1))
     payload = repo.saved[0]["p_payload"]
-    assert (payload["duration_s"], payload["candidate_end_s"], payload["distance_m"]) == (60, 90, 400)
+    assert (payload["duration_s"], payload["candidate_end_s"]) == (60, 62)
+    assert payload["distance_m"] == pytest.approx(20 * 60 / 3.6)
+    assert payload["coverage_percent"] == 100
+    with pytest.raises(HTTPException) as compressed:
+        m.save_test(repo, "ath-test", body.model_copy(update={"candidate_end_s":90}), UUID(int=1))
+    assert compressed.value.status_code == 422
+    original = repo.active_activity_view
+    def with_gap(*args):
+        result = original(*args)
+        for row in result["shadow_payload"]["timeseries"][10:12]:
+            row["vflat_b65_kmh"] = None
+        return result
+    monkeypatch.setattr(repo, "active_activity_view", with_gap)
+    with pytest.raises(HTTPException, match="98%"):
+        m.save_test(repo, "ath-test", body, UUID(int=1))
+    monkeypatch.setattr(repo, "active_activity_view", original)
     assert payload["source"] == "CANDIDATE" and m._curve_test(payload)
     point["status"] = "OBSERVATION"
     with pytest.raises(HTTPException) as obs:
