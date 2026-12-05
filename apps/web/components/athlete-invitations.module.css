@@ -1,0 +1,11 @@
+.panel { display: grid; gap: 12px; }
+.panel summary { cursor: pointer; font-weight: 650; min-height: 42px; }
+.panel summary:global(.action-button) { width: fit-content; list-style: none; }
+.panel summary::-webkit-details-marker { cursor: pointer; }
+.panel form, .entry { display: grid; gap: 10px; padding: 14px; margin-top: 8px; border: 1px solid var(--border); border-radius: 9px; }
+.entry { overflow-wrap: anywhere; }
+.entry span { color: var(--text-secondary); font-size: .9rem; }
+.link { display: grid; gap: 8px; }
+.link input { width: 100%; min-width: 0; padding: 8px; font: inherit; }
+.link > div { display: flex; flex-wrap: wrap; gap: 8px; }
+.link button { cursor: pointer; min-height: 44px; padding: 6px 16px; }
