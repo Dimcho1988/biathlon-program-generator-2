@@ -589,3 +589,14 @@ def test_provider_weight_history_survives_refresh_and_never_backdates_changes():
     assert s.resolved_profile([], [], changed, date(2026,11,16))["weight_kg"] is None
     assert s.resolved_profile([], [], changed, date(2026,11,18))["weight_kg"] == 67
     assert s.resolved_profile([], [], changed, date(2026,11,19))["weight_kg"] == 66
+
+def test_prepared_period_uses_profile_and_donors_for_requested_dates():
+    repo = RestRepository()
+    repo.entries.append({"kind": "NUTRITION", "observed_date": "2026-11-17", "revision": 2,
+                         "payload": {**repo.entries[0]["payload"], "weight_kg": 70}})
+    now = datetime(2026, 11, 19, 12, tzinfo=timezone.utc)
+    full = s.history(repo, "ath", now=now, prepare_periods=True)
+    for end in (date(2026, 11, 16), date(2026, 11, 18), date(2026, 11, 20)):
+        single = s.history(repo, "ath", end, end, now=now)
+        assert full["_period_profiles"][str(end)] == {k: single[k] for k in ("profile", "profile_missing", "profile_revision")}
+        assert single["days"] == [day for day in full["days"] if day["day"] == str(end)]

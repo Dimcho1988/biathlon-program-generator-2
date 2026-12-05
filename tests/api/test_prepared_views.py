@@ -138,21 +138,22 @@ def test_saved_program_never_substitutes_wrong_scope_or_old_errors(changes):
     assert error.value.status_code == 503
 
 
-def test_saved_energy_remains_visible_only_on_the_display_route(monkeypatch):
+@pytest.mark.parametrize("kind", ["energy", "response"])
+def test_saved_health_report_remains_visible_only_on_the_display_route(monkeypatch, kind):
     preparation = {'status': 'UPDATING', 'prepared_at': '2026-12-01T12:00:00+00:00',
                    'evaluated_on': '2026-12-01', 'reason': 'INPUTS_CHANGED'}
     report = {'today': '2026-12-01', 'days': [{'day': '2026-12-02', 'targets': None}]}
     repo = SimpleNamespace(prepared_view=Mock(return_value={
-        'ready': False, 'saved': True, 'athlete_alias': 'ath-prepared', 'kind': 'energy',
+        'ready': False, 'saved': True, 'athlete_alias': 'ath-prepared', 'kind': kind,
         'payload': report, 'preparation': preparation}))
     monkeypatch.setenv("ONFLOWS_SERVICE_TOKEN", "prepared-test")
     monkeypatch.setattr(dependencies, "repository", lambda: repo)
-    response = TestClient(main.app).get("/api/v2/athlete/energy", headers=HEADERS)
+    response = TestClient(main.app).get(f"/api/v2/athlete/{kind}", headers=HEADERS)
     assert response.status_code == 200
     assert response.json() == {**report, 'preparation': preparation}
     repo.prepared_view.assert_called_once()
     with pytest.raises(HTTPException) as error:
-        prepared_views.read(repo, 'ath-prepared', 'energy')
+        prepared_views.read(repo, 'ath-prepared', kind)
     assert error.value.status_code == 503
 
 

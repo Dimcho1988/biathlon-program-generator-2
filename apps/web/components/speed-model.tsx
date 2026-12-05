@@ -5,7 +5,7 @@ import { durationHms } from "../lib/duration-format";
 import {SpeedZonesSummary,StandardizedCriticalSpeed} from "./speed-zones-summary";
 import {SpeedLoadSummary} from "./speed-load-summary";
 import Link from "next/link";
-import {useState} from "react";
+import {useEffect, useRef, useState} from "react";
 import {useRouter} from "next/navigation";
 import {saveModel,type SpeedModel,type SpeedTest,type Prediction,type AccountingPrediction,type InitialThresholdEstimate} from "../lib/models";
 import {HrSpeedZones} from "./hr-speed-zones";
@@ -42,7 +42,7 @@ function evidenceLabel(point:Prediction|AccountingPrediction,model:SpeedModel){
   return window?(point.duration_s<window[0]||point.duration_s>window[1]?evidenceLabels.EXTRAPOLATED:evidenceLabels.INTERPOLATED):null;
 }
 
-export function SpeedModelPanel({model,canEdit,canReport=false,activityRef,predictionInput="minutes",predictionValue="3",cacheScope}:{model:SpeedModel;cacheScope?:string;canEdit:boolean;canReport?:boolean;activityRef?:string;predictionInput?:string;predictionValue?:string}){
+export function SpeedModelPanel({model,canEdit,canReport=false,activityRef,reserveNotice=false,predictionInput="minutes",predictionValue="3",cacheScope}:{model:SpeedModel;cacheScope?:string;canEdit:boolean;canReport?:boolean;activityRef?:string;reserveNotice?:boolean;predictionInput?:string;predictionValue?:string}){
   const router=useRouter();
   const rawSpeed=isRawMovingSpeed(model);
   const heuristic=model.status==="INITIAL_HEURISTIC";
@@ -50,6 +50,20 @@ export function SpeedModelPanel({model,canEdit,canReport=false,activityRef,predi
   const lastExcludedIndexDate=staleBands.map(zone=>model.index_freshness?.bands[zone]?.last_activity_date).filter((day):day is string=>Boolean(day)).sort().at(-1);
   const exploratory=model.tests.some(t=>model.active_test_keys.includes(t.entry_key)&&t.payload.test_mode==="EXPLORATORY");
   const [testSource,setTestSource]=useState<"ACTIVITY"|"MANUAL">("ACTIVITY");
+  const directTest = Boolean(activityRef && !reserveNotice && !model.candidate_activities?.some(g=>g.activity_ref===activityRef));
+  const testsSection = useRef<HTMLDetailsElement>(null);
+  const [testEditorOpened, setTestEditorOpened] = useState(directTest);
+  useEffect(() => {
+    const revealLinkedTests = () => {
+      if (window.location.hash === "#speed-tests" && testsSection.current) {
+        testsSection.current.open = true;
+        setTestEditorOpened(true);
+      }
+    };
+    revealLinkedTests();
+    window.addEventListener("hashchange", revealLinkedTests);
+    return () => window.removeEventListener("hashchange", revealLinkedTests);
+  }, []);
   const [editing,setEditing]=useState<SpeedTest|undefined>();
   const {ref,width,height,left,right,top,bottom,plotWidth,plotHeight} = useChartLayout(52);
   const [manualKey,setManualKey]=useState(0);
@@ -146,12 +160,12 @@ export function SpeedModelPanel({model,canEdit,canReport=false,activityRef,predi
     <SpeedZonesSummary key={`${model.sport}:${model.source_generation_id}:${model.source_revision}`} selectedSpeed={dose?.speed_kmh} hrSource={model.hr_zone_source} profile={model.speed_zones} speedRole={model.speed_role} sport={model.sport} generation={model.source_generation_id} revision={model.source_revision}/>
     {model.hr_model && !model.speed_zones?.hr_policy && <HrSpeedZones model={model.hr_model} admission={model.index_admission} indexWindow={model.index_window} indexFreshness={model.index_freshness} zoneSource={model.hr_zone_source} speedRole={model.speed_role}/>}
     <SpeedCandidateList model={model} canEdit={canEdit} canReport={canReport} activityRef={activityRef}/>
-    <details className="history-section" open={Boolean(activityRef && !model.candidate_activities?.some(g=>g.activity_ref===activityRef)) || undefined}><summary>Максимални тестове и контролни стартове</summary><div id="speed-tests">
+    <details className="history-section" ref={testsSection} open={directTest || undefined} onToggle={e=>{if(e.currentTarget.open)setTestEditorOpened(true);}}><summary>Максимални тестове и контролни стартове</summary><div id="speed-tests">
       {canEdit&&<div className="model-controls" role="group" aria-label="Източник на теста">
         <button type="button" className="action-button secondary" aria-pressed={testSource==="ACTIVITY"} onClick={()=>setTestSource("ACTIVITY")}>От записана активност</button>
         <button type="button" className="action-button secondary" aria-pressed={testSource==="MANUAL"} onClick={()=>setTestSource("MANUAL")}>Ръчен тест</button>
       </div>}
-      {canEdit&&testSource==="MANUAL"?<ManualSpeedTestEditor key={`${editing?.entry_key??"new"}:${manualKey}`} model={model} test={editing} onReset={()=>{setEditing(undefined);setManualKey(k=>k+1);}}/>:<SpeedTestEditor model={model} canEdit={canEdit} activityRef={activityRef}/>}
+      {canEdit&&testSource==="MANUAL"?<ManualSpeedTestEditor key={`${editing?.entry_key??"new"}:${manualKey}`} model={model} test={editing} onReset={()=>{setEditing(undefined);setManualKey(k=>k+1);}}/>:<SpeedTestEditor previewEnabled={testEditorOpened} model={model} canEdit={canEdit} activityRef={activityRef}/>}
       <h3>Записани тестове · {model.sport}</h3>
       {model.tests.some(t=>t.payload.sport!==model.sport)&&<p>Тестове за други спортове: {[...new Set(model.tests.filter(t=>t.payload.sport!==model.sport).map(t=>t.payload.sport))].sort().map(s=><Link key={s} href={`/speed?sport=${encodeURIComponent(s)}#speed-tests`} style={{marginRight:"1rem"}}>{s} ({model.tests.filter(t=>t.payload.sport===s).length})</Link>)}</p>}
       <p role="status">{message|| (pending?(arrived?"Изборът е запазен и моделът е обновен.":"Изборът е запазен. Обновяваме модела…"):"")}</p>

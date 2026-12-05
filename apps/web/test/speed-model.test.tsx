@@ -286,3 +286,10 @@ it("opens both disclosures for a notification and keeps proposals compact on the
   expect(opened).toContain("Отхвърли отсечката");
   expect(opened).toContain("Запиши като максимален тест");
 });
+
+it("starts a preview only for the open test editor, including an expired reserve invitation", () => {
+  const notification = renderToStaticMarkup(<SpeedModelPanel model={model} canEdit activityRef={ref} reserveNotice />);
+  expect(notification).not.toContain("Проверяваме подробните данни за скоростта");
+  const direct = renderToStaticMarkup(<SpeedModelPanel model={model} canEdit activityRef={ref} />);
+  expect(direct).toContain("Проверяваме подробните данни за скоростта");
+});

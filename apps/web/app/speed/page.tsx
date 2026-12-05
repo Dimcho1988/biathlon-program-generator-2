@@ -31,5 +31,5 @@ export default async function SpeedPage({searchParams}:{searchParams:Promise<{sp
       <p role="status">Кривата се обновява във фонов режим. Показваме последната готова версия.</p>
       <PreparedViewRetry compact />
     </aside>}
-    <SpeedModelPanel cacheScope={speedLoadCacheScope(access)} key={`${access.athleteAlias}:${model.sport}`} model={model} canEdit={access.canEditPlan && model.preparation?.status !== "UPDATING"} canReport={access.isOwner} activityRef={q.activity_ref} predictionInput={predictionInput} predictionValue={q.value??"3"}/></main>;
+    <SpeedModelPanel cacheScope={speedLoadCacheScope(access)} key={`${access.athleteAlias}:${model.sport}:${q.activity_ref??""}:${q.notice??""}`} model={model} canEdit={access.canEditPlan && model.preparation?.status !== "UPDATING"} canReport={access.isOwner} activityRef={q.activity_ref} reserveNotice={q.notice==="reserve"} predictionInput={predictionInput} predictionValue={q.value??"3"}/></main>;
 }

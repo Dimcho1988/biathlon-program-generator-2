@@ -279,6 +279,11 @@ def _activity_view_payload(
 
 
 def _synchronized_activity_shadow(repository, alias, activity_ref):
+    if activity_ref.startswith("act_") and callable(getattr(repository, "prepared_view", None)):
+        from ..activity_presentation import read
+        prepared = read(repository, alias, activity_ref)
+        if prepared is not None:
+            return prepared["shadow"]
     reader = getattr(repository, "active_activity_view", None)
     if activity_ref.startswith("act_") and callable(reader):
         row = reader(alias, activity_ref)
@@ -304,9 +309,14 @@ def real_activity_view(
     if not ACTIVITY_REF_PATTERN.fullmatch(activity_ref):
         raise HTTPException(status_code=422, detail="Invalid activity reference")
     try:
-        row = dependencies.repository().active_activity_view(
-            dependencies.validated_alias(athlete_alias), activity_ref
-        )
+        repository = dependencies.repository()
+        alias = dependencies.validated_alias(athlete_alias)
+        if callable(getattr(repository, "prepared_view", None)):
+            from ..activity_presentation import read
+            prepared = read(repository, alias, activity_ref)
+            if prepared is not None:
+                return prepared
+        row = repository.active_activity_view(alias, activity_ref)
         payload = (
             _activity_view_payload(row, activity_ref)
             if isinstance(row, Mapping)

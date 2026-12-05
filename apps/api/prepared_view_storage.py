@@ -14,7 +14,7 @@ MIN_BYTES = 128 * 1024
 
 
 def pack(kind, payload):
-    if kind not in {"management-view", "management-active"}:
+    if kind not in {"management-view", "management-active", "activity-display"}:
         return payload
     raw = json.dumps(payload, ensure_ascii=False, allow_nan=False).encode("utf-8")
     if not MIN_BYTES <= len(raw) <= MAX_BYTES:

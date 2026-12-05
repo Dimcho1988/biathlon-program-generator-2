@@ -18,6 +18,7 @@ from threading import Lock
 
 _ROOT = Path(__file__).resolve().parents[2]
 _ROOTS = {
+    "activity-display": ("apps.api.activity_catalog", "apps.api.activity_laps", "apps.api.hr_zone_times"),
     "activity": ("apps.api.real_service",),
     "dashboard": ("apps.api.model_service", "apps.api.planning_input_bundle",
                   "apps.api.schemas", "apps.api.read_session"),
@@ -26,11 +27,12 @@ _ROOTS = {
               "apps.api.trainability_history", "apps.api.response_service", "apps.api.management_service",
               "apps.api.management_lifecycle", "apps.api.management_overview",
               "apps.api.management_speed_comparison", "apps.api.management_projection",
-              "apps.api.method_library_service", "apps.api.energy_service", "apps.api.read_session"),
+              "apps.api.method_library_service", "apps.api.energy_service", "apps.api.reserve_inbox", "apps.api.read_session"),
 }
 # Keep route output/validation contracts in the identity, but their unrelated
 # write endpoints must not import the entire assistant into the model graph.
 _CONTRACTS = {
+    "activity-display": ("apps.api.routes.activities", "apps.api.activity_presentation", "apps.api.prepared_view_storage"),
     "activity": (),
     "dashboard": ("apps.api.prepared_models",),
     "learning": ("apps.api.prepared_learning",),

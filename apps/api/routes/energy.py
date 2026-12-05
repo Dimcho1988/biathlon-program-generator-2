@@ -5,7 +5,7 @@ from typing import Annotated
 from uuid import UUID
 from fastapi import APIRouter, Header, HTTPException
 from .. import dependencies, energy_service, race_nutrition
-from ..prepared_views import endpoint
+from ..prepared_views import endpoint, worker_repository
 from ..oauth_store import PersistentStoreFailure
 
 router = APIRouter()
@@ -60,7 +60,8 @@ def energy_history(
     alias = scope(authorization, athlete_alias)
     try:
         return energy_service.history(
-            dependencies.repository(), alias, period_start, period_end
+            dependencies.repository(), alias, period_start, period_end,
+            prepare_periods=worker_repository() is not None,
         )
     except PersistentStoreFailure as exc:
         raise HTTPException(503, "Energy data unavailable") from exc

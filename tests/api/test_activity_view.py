@@ -259,3 +259,27 @@ def test_standalone_shadow_uses_same_pinned_elapsed_window_as_activity_view(monk
     # Stored moving time must never clip later elapsed samples.
     legacy["trainability_index"]["activity_duration_s"] = .5
     assert synchronize_hr_zone_times(legacy)["hr_zone_time_method"]["recorded_seconds"] == 1.
+
+def test_worker_display_matches_original_view_and_uses_current_navigation():
+    from apps.api import activity_presentation as display
+    from apps.api.routes.activities import _activity_view_payload
+    from types import SimpleNamespace
+    row = _active_row()
+    expected = _activity_view_payload(row, ACTIVITY_REF)
+    stored = {}
+    def op(action, **args):
+        if action == "CLAIM":
+            return {"athlete_alias": "ath", "activity_ref": ACTIVITY_REF, "generation_id": row["generation_id"]}
+        if action == "STORE":
+            stored.update(payload=args["payload"])
+            return {"stored": True}
+        assert action == "READ"
+        return {**{k: row[k] for k in ("generation_id", "revision", "analysis_as_of", "activated_at",
+                                        "previous_activity_ref", "next_activity_ref")},
+                **stored, "ready": True, "athlete_alias": "ath", "activity_ref": ACTIVITY_REF,
+                "shadow": deepcopy(row["shadow_payload"])}
+    repo = SimpleNamespace(prepared_view=op, active_activity_view=lambda alias, ref: deepcopy(row))
+    assert display.process_next(repo)
+    assert display.read(repo, "ath", ACTIVITY_REF) == expected
+    row["previous_activity_ref"] = "act_" + "2" * 32
+    assert display.read(repo, "ath", ACTIVITY_REF)["activity"]["previous_activity_ref"] == row["previous_activity_ref"]

@@ -7,7 +7,7 @@ import {useRouter} from "next/navigation";
 import {saveModel, type SpeedModel} from "../lib/models";
 import {clockTime, parseClock, parseSpeedPreview, speedNumber as n, testActivities, testModeLabel, type SpeedPreview, type SpeedTestMode} from "../lib/speed-tests";
 
-export function SpeedTestEditor({model, canEdit, activityRef}:{model:SpeedModel;canEdit:boolean;activityRef?:string}) {
+export function SpeedTestEditor({model, canEdit, activityRef, previewEnabled=true}:{model:SpeedModel;canEdit:boolean;activityRef?:string;previewEnabled?:boolean}) {
   const [search,setSearch]=useState("");
   const [selected,setSelected]=useState(model.activities.some(a=>a.activity_ref===activityRef&&a.sport===model.sport)?activityRef!:"");
   const options=testActivities(model.activities,model.sport,search);
@@ -22,7 +22,7 @@ export function SpeedTestEditor({model, canEdit, activityRef}:{model:SpeedModel;
         {options.map(a=><option value={a.activity_ref} key={a.activity_ref}>{a.day} · {a.name}{a.elapsed_s?` · ${clockTime(a.elapsed_s)}`:""}</option>)}
       </select></label></div>
     {!options.length&&<p role="status">Няма активности, които съвпадат с търсенето за {model.sport}.</p>}
-    {selected&&<SpeedSegmentEditor key={selected} activityRef={selected} model={model} canEdit={canEdit}/>}
+    {previewEnabled&&selected&&<SpeedSegmentEditor key={selected} activityRef={selected} model={model} canEdit={canEdit}/>}
   </div>;
 }
 

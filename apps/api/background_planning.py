@@ -29,6 +29,9 @@ def prepare_pending(repository, stopping, *, requested_first=False):
         from .prepared_views import process_next
         processors[-1] = ('prepared_view', partial(process_next, repository, demand=True))
     processors = [(kind, call) for kind, call in processors if callable(call)]
+    if callable(getattr(repository, "prepared_view", None)) and callable(getattr(repository, "active_activity_view", None)):
+        from .activity_presentation import process_next as prepare_activity
+        processors.append(("activity_display", partial(prepare_activity, repository, requested=priority)))
     started = monotonic()
     completed = 0
     failed = set()

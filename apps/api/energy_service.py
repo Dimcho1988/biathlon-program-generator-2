@@ -126,7 +126,15 @@ def save_profile(repository, alias, body, actor):
     )
 
 
-def history(repository, alias, start=None, end=None, now=None):
+def period_profile(profile, latest, imported):
+    missing = [k for k in ("sex", "weight_kg", "birth_year") if not profile.get(k)]
+    if not profile.get("height_cm") and not profile.get("resting_kcal"):
+        missing.append("height_cm")
+    return {"profile": profile if latest or imported or profile.get("weight_kg") else None,
+            "profile_missing": missing, "profile_revision": latest["revision"] if latest else 0}
+
+
+def history(repository, alias, start=None, end=None, now=None, *, prepare_periods=False):
     from . import model_service
     from vflat_b65.sports import supports_speed_load
     from .hr_settings_history import at
@@ -158,11 +166,14 @@ def history(repository, alias, start=None, end=None, now=None):
     imported = snapshot.get("nutrition_body_inputs") or {}
     catalog = [r for r in calendar["activities"] if r.get("local_date", "9999") <= str(today)]
     days = {}
+    period_profiles = {}
     contexts = {}
     inputs = None
     for i in range((end - history_start).days + 1):
         day = history_start + timedelta(days=i)
         p = resolved_profile(entries, wellness, imported, day)
+        if prepare_periods and day >= start:
+            period_profiles[str(day)] = period_profile(p, profile_on(entries, day), imported)
         days[str(day)] = {
             "day": str(day),
             "activities": [],
@@ -443,12 +454,11 @@ def history(repository, alias, start=None, end=None, now=None):
     race_calendar = race_nutrition.events(repository, alias)
     race_preparation = race_nutrition.proposals(race_calendar, entries, today, recommend) if end >= today else []
     race_nutrition.apply_accepted(visible_days, entries, race_calendar, today)
-    latest = profile_on(entries, end)
-    profile = resolved_profile(entries, wellness, imported, end)
-    missing = [k for k in ("sex", "weight_kg", "birth_year") if not profile.get(k)]
-    if not profile.get("height_cm") and not profile.get("resting_kcal"):
-        missing.append("height_cm")
+    end_profile = period_profiles.get(str(end)) or period_profile(
+        resolved_profile(entries, wellness, imported, end), profile_on(entries, end), imported)
     return {
+        **({"_period_profiles": period_profiles} if prepare_periods else {}),
+        **end_profile,
         "menu_guidance": nutrition.MENU_GUIDANCE,
         "nutrition_version": nutrition.VERSION,
         "race_preparation": race_preparation,
@@ -463,10 +473,7 @@ def history(repository, alias, start=None, end=None, now=None):
         "evaluated_at": evaluated_at.isoformat(),
         "generation_id": calendar.get("generation_id"),
         "revision": calendar.get("revision"),
-        "profile": profile if latest or imported or profile.get("weight_kg") else None,
-        "profile_missing": missing,
         "profile_source_note": "Наличните лични данни се използват автоматично. Теглото следва датираните измервания от дневника и Intervals.icu; липсващите данни се попълват еднократно.",
-        "profile_revision": latest["revision"] if latest else 0,
         "profiles": [
             {
                 "effective_from": r["observed_date"],
